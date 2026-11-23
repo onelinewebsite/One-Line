@@ -5,7 +5,7 @@
   const state={
     screen:'home',products:S.getProducts(),categories:S.getCategories(),customCatalogCategories:S.getCustomCatalogCategories?.()||[],customCatalogItems:S.getCustomCatalogItems?.()||[],customCatalogFabrics:S.getCustomCatalogFabrics?.()||[],customSportswearFabrics:S.getCustomSportswearFabrics?.()||[],customSportswearTypes:S.getCustomSportswearTypes?.()||[],customPrintTypes:S.getCustomPrintTypes?.()||[],printableIncludePrint:false,printablePrintQty:{},printableSelectedPrintIds:[],printableActivePrintId:'',printableActivePrintSize:'',printInfoId:'',fabricPricingLoading:false,fabricPricingError:'',customCategoryId:'',customItemId:'',customFabricId:'',customQuality:'',customSportswearTypeId:'',sportswearSizeQty:{},uniformTopId:'',uniformBottomId:'',uniformOptionIds:[],uniformSizeQty:{},uniformGalleryVariantId:'',orderDetailsSelectedSize:'',enquiryBusyId:'',enquirySuccessId:'',cart:[],orders:[],enquiries:[],settings:S.getSettings(),
     filterCategories:[],filterSubs:[],filterOptions:[],filterOpen:false,filterDraft:null,selected:null,previewImage:'',color:'',size:'',menu:false,
-    bulkQty:{},
+    bulkQty:{},bulkRateQty:'',
     teamStep:1,teamUnlockedStep:1,teamFront:{background:'',fileName:'',layers:[]},teamBack:{background:'',fileName:'',layers:[{id:'team-name',type:'fixedText',text:'NAME',x:50,y:24,sizePct:7},{id:'team-number',type:'fixedText',text:'99',x:50,y:55,sizePct:22}]},teamRows:[{name:'',number:'',size:'M'}],teamActiveLayer:'',teamCrop:null,teamEnquiryBusy:false,teamEnquirySuccess:false,pendingCustomItem:null,
     authModal:false,authStep:'phone',authPhone:'',authOtp:'',authName:'',authBusy:false,authError:'',pendingAction:'',customer:B?.customerSession?.()||null,
     backendReady:false,backendError:'',catalogQuery:'',catalogueShown:{},catalogueSearchQueries:{custom:'',ready:''},headerSearchQuery:'',headerSearchOpen:false,addresses:[],addressSearchOpen:false,addressSearchQuery:'',addressEditor:null,selectedAddressId:'',orderDetailId:'',professionalFilter:'all',professionalSearch:'',professionalSaving:false,professionalError:'',professionalFeed:[],professionalFeedLoaded:false,professionalFeedBusy:false,professionalFeedTotal:0,professionalNextPage:0,accountLoaded:false,accountSyncing:false,cartVersion:0,cartUpdatedAt:'',ordersStamp:'',enquiriesStamp:'',profileUpdatedAt:'',
@@ -451,7 +451,8 @@
   function isFullSublimationItem(item){return customCategoryName(item).replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()==='full sublimation jerseys';}
   function isCorporateTeeItem(item){const c=customCategoryForItem(item);return !!c&&(c.catalogue_section||'custom')!=='ready'&&String(c.name||'').toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()==='corporate tee shirt';}
   function isPrintableCustomItem(item){return customCategoryMode(item)==='printable';}
-  function customCategoryMode(item){const c=customCategoryForItem(item);if(!c)return item?.fabric_options?.uniform_config?'uniform':'catalogue';if((c.catalogue_section||'custom')==='ready')return'uniform';const matched=inferCatalogueMode(c.name);if(['ready stock printable items','full sublimation jerseys'].includes(String(c.name||'').toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()))return matched;const t=String(c.item_editor_type||'auto').toLowerCase();return ['catalogue','tshirt','jersey','uniform','printable'].includes(t)?t:matched;}
+  function customCategoryMode(item){const c=customCategoryForItem(item);if(!c)return item?.fabric_options?.uniform_config?'uniform':'catalogue';if((c.catalogue_section||'custom')==='ready')return'uniform';const matched=inferCatalogueMode(c.name);if(['ready stock printable items','full sublimation jerseys'].includes(String(c.name||'').toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()))return matched;const t=String(c.item_editor_type||'auto').toLowerCase();return ['catalogue','tshirt','jersey','uniform','printable','bulk_rates'].includes(t)?t:matched;}
+  function isBulkRatesCustomItem(item){return customCategoryMode(item)==='bulk_rates';}
   function isTshirtCustomItem(item){return ['tshirt','printable'].includes(customCategoryMode(item));}
   function isSportswearCustomItem(item){return customCategoryMode(item)==='jersey';}
   // Generic Custom Catalogue and Uniforms both use configurable variants,
@@ -523,7 +524,47 @@
   function sportswearRate(fabric,quality,type){const base=customFabricRate(fabric,quality);return base===null?null:Math.max(0,base+sportswearTypeAdjustment(type));}
   function sportswearFromRate(item){const types=sportswearTypes(item),fabrics=sportswearFabrics(item);if(!types.length||!fabrics.length)return null;const values=[];types.forEach(t=>fabrics.forEach(x=>x.qualities.forEach(q=>{const r=sportswearRate(x.fabric,q,t);if(r!==null)values.push(r);})));return values.length?Math.min(...values):null;}
   function configuredCustomFinalRate(item){const raw=item?.rate;const value=raw===null||raw===undefined||raw===''?null:Number(raw);return Number.isFinite(value)&&value>=0?value:null;}
-  function customItemFromRate(item){const configured=configuredCustomFinalRate(item);if(configured!==null)return configured;if(isPrintableCustomItem(item))return null;if(isTshirtCustomItem(item)){const values=[];customAvailableFabrics(item).forEach(x=>x.qualities.forEach(q=>{const r=customFabricRate(x.fabric,q);if(r!==null)values.push(r);}));return values.length?Math.min(...values):null;}if(isSportswearCustomItem(item))return sportswearFromRate(item);if(isUniformCustomItem(item))return uniformFromRate(item);return(item.rate===null||item.rate===undefined||item.rate==='')?null:Number(item.rate);}
+  function bulkRateTiers(item){
+    const raw=item?.fabric_options?.bulk_rate_tiers;
+    return (Array.isArray(raw)?raw:[]).map(t=>({min:Number(t.min_qty),max:t.max_qty===null||t.max_qty===undefined||t.max_qty===''?null:Number(t.max_qty),rate:Number(t.unit_price)}))
+      .filter(t=>Number.isSafeInteger(t.min)&&t.min>=1&&(t.max===null||(Number.isSafeInteger(t.max)&&t.max>=t.min))&&Number.isFinite(t.rate)&&t.rate>=0)
+      .sort((a,b)=>a.min-b.min);
+  }
+  function bulkRateTierLabel(t){return t.max===null?String(t.min)+'+':t.min===t.max?String(t.min):String(t.min)+'–'+String(t.max);}
+  function bulkRateQuote(item,rawQty){
+    const qty=Number(rawQty),valid=Number.isSafeInteger(qty)&&qty>=1&&qty<=1000000;
+    const tiers=bulkRateTiers(item),tier=valid?tiers.find(t=>qty>=t.min&&(t.max===null||qty<=t.max)):null;
+    return {qty,valid,tier,tiers,total:tier?qty*tier.rate:null};
+  }
+  function bulkRateSummaryHtml(item,qty){
+    const quote=bulkRateQuote(item,qty);
+    if(!quote.valid)return '<p>Enter a whole-number quantity to calculate the total.</p>';
+    if(!quote.tier)return '<p>No bulk rate is listed for '+S.esc(String(quote.qty))+' pieces. Check the quantity ranges above.</p>';
+    return '<div class="bulk-rate-result-line"><span>Quantity</span><strong>'+quote.qty+' pieces</strong></div>'+
+      '<div class="bulk-rate-result-line"><span>Price per piece</span><strong>'+S.money(quote.tier.rate)+'</strong></div>'+
+      '<div class="bulk-rate-result-line bulk-rate-total"><span>Estimated total</span><strong>'+S.money(quote.total)+'</strong></div>';
+  }
+  function bulkRatesDetail(item){
+    const c=customCategoryForItem(item),tiers=bulkRateTiers(item),images=[...(item.images||[]),item.card_image_url].filter(Boolean),displayId=String(item.display_id||'').trim();
+    return '<main class="product-fullscreen custom-item-page bulk-rates-detail-page screen screen-enter"><div class="product-full-inner custom-item-inner">'+
+      '<section class="product-full-media">'+detailSlider(images,item.title||'Bulk rate item')+'</section>'+
+      '<section class="product-full-info custom-item-info"><div class="custom-item-meta-row"><span class="eyebrow">BULK RATES'+(c?' / '+S.esc(c.name):'')+'</span>'+(displayId?'<div class="custom-uniform-item-id"><span>ID</span><b>'+S.esc(displayId)+'</b></div>':'')+'</div>'+
+      '<div class="item-detail-title-row custom-item-title-row"><h1>'+S.esc(item.title||'Bulk rate item')+'</h1><button type="button" class="inline-share-button item-title-share" data-share-kind="custom-item" data-share-value="'+S.esc(item.id)+'" data-share-label="'+S.esc(item.title||'Bulk rates')+'" aria-label="Share item">'+I('share')+'<span>Share</span></button></div>'+
+      (item.description?'<p class="bulk-rates-description">'+S.esc(item.description)+'</p>':'')+
+      readyStockHighlightsHtml(item)+
+      '<section class="bulk-rates-panel" aria-label="Quantity price list"><h2>Bulk quantity rates</h2>'+
+      (tiers.length?'<div class="bulk-rate-tier-list">'+tiers.map(t=>'<div class="bulk-rate-tier" data-bulk-rate-tier data-min="'+t.min+'" data-max="'+(t.max===null?'':t.max)+'"><span>'+S.esc(bulkRateTierLabel(t))+' pieces</span><strong>'+S.money(t.rate)+' <small>/ piece</small></strong></div>').join('')+'</div>':'<p>Bulk rates have not been added yet.</p>')+
+      '</section><section class="bulk-rate-calculator" aria-label="Bulk quantity calculator"><label for="bulkRateQuantity">Enter quantity</label><input type="number" id="bulkRateQuantity" min="1" max="1000000" step="1" inputmode="numeric" data-bulk-rate-qty placeholder="e.g. 30" value="'+S.esc(state.bulkRateQty)+'">'+
+      '<div class="bulk-rate-quote" data-bulk-rate-summary aria-live="polite">'+bulkRateSummaryHtml(item,state.bulkRateQty)+'</div></section>'+
+      '</section></div></main>';
+  }
+  function bindBulkRateCalculator(){
+    const input=root.querySelector('[data-bulk-rate-qty]');if(!input)return;
+    const item=state.customCatalogItems.find(v=>String(v.id)===String(state.customItemId));if(!item||!isBulkRatesCustomItem(item))return;
+    const sync=()=>{state.bulkRateQty=input.value;const summary=root.querySelector('[data-bulk-rate-summary]');if(summary)summary.innerHTML=bulkRateSummaryHtml(item,input.value);const {tier}=bulkRateQuote(item,input.value);root.querySelectorAll('[data-bulk-rate-tier]').forEach(row=>row.classList.toggle('selected',!!tier&&Number(row.dataset.min)===tier.min));};
+    input.addEventListener('input',sync);sync();
+  }
+  function customItemFromRate(item){if(isBulkRatesCustomItem(item)){const rates=bulkRateTiers(item).map(t=>t.rate);return rates.length?Math.min(...rates):null;}const configured=configuredCustomFinalRate(item);if(configured!==null)return configured;if(isPrintableCustomItem(item))return null;if(isTshirtCustomItem(item)){const values=[];customAvailableFabrics(item).forEach(x=>x.qualities.forEach(q=>{const r=customFabricRate(x.fabric,q);if(r!==null)values.push(r);}));return values.length?Math.min(...values):null;}if(isSportswearCustomItem(item))return sportswearFromRate(item);if(isUniformCustomItem(item))return uniformFromRate(item);return(item.rate===null||item.rate===undefined||item.rate==='')?null:Number(item.rate);}
   // Item and variant Details are presentation metadata, never inputs for stock/pricing.
   function readyStockHighlights(item){
 
@@ -639,7 +680,7 @@
   }
   function customDefaultMrp(item){const v=item?.fabric_options?.default_mrp;return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Math.max(0,Number(v)):null;}
   function sizeMrpRow(row,finalRate,fallback=null){return crossedMrpHtml(row?.mrp??fallback,finalRate);}
-  function customIdeaCard(item){const category=customCategoryForItem(item),images=[item.card_image_url||item.images?.[0],...(item.images||[])].filter((x,i,all)=>x&&all.indexOf(x)===i),rate=customItemFromRate(item),uniform=isUniformCustomItem(item),tshirt=isTshirtCustomItem(item),sportswear=isSportswearCustomItem(item),hasAdminDefault=configuredCustomFinalRate(item)!==null,rateHtml=uniform?uniformPriceMarkup(rate,uniformDefaultMrp(item),hasAdminDefault?uniformRateUnit(item):'',hasAdminDefault,!hasAdminDefault):(rate!==null?'<span class="catalogue-card-pricing">'+crossedMrpHtml(customDefaultMrp(item),rate)+'<b class="custom-catalog-rate">'+(hasAdminDefault?'':'From ')+S.money(rate)+'</b></span>':'');return '<article class="product-card wellone-card custom-idea-card" tabindex="0" data-open-custom-item="'+S.esc(item.id)+'"><button type="button" class="card-share-button" data-share-kind="custom-item" data-share-value="'+S.esc(item.id)+'" data-share-label="'+S.esc(item.title||'Customization idea')+'" aria-label="Share '+S.esc(item.title||'customization idea')+'">'+I('share')+'</button><div class="product-image-wrap ratio-3x4 product-card-slider" data-card-slider="custom-'+S.esc(item.id)+'"><div class="product-slide-track">'+([item.card_image_url||images[0]||'assets/product-placeholder.svg']).map((src,i)=>'<div class="product-slide" data-slide-index="'+i+'">'+img(src,item.title+' '+(i+1),'product-image')+'</div>').join('')+'</div></div>'+''+'<div class="product-info custom-idea-info">'+(!uniform&&category?'<p>'+S.esc(category.name)+'</p>':'')+'<h3>'+S.esc(item.title||'Customization idea')+'</h3>'+rateHtml+'<div class="custom-enquire-label">'+(uniform?'Choose':sportswear?(isCorporateTeeItem(item)?'Choose fabric':'Choose type'):isPrintableCustomItem(item)?'Choose printing':tshirt?'Choose fabric':'Enquire')+' '+I('arrow')+'</div>'+'</div></article>'; }
+  function customIdeaCard(item){const category=customCategoryForItem(item),images=[item.card_image_url||item.images?.[0],...(item.images||[])].filter((x,i,all)=>x&&all.indexOf(x)===i),rate=customItemFromRate(item),uniform=isUniformCustomItem(item),tshirt=isTshirtCustomItem(item),sportswear=isSportswearCustomItem(item),hasAdminDefault=configuredCustomFinalRate(item)!==null,rateHtml=uniform?uniformPriceMarkup(rate,uniformDefaultMrp(item),hasAdminDefault?uniformRateUnit(item):'',hasAdminDefault,!hasAdminDefault):(rate!==null?'<span class="catalogue-card-pricing">'+crossedMrpHtml(customDefaultMrp(item),rate)+'<b class="custom-catalog-rate">'+(hasAdminDefault?'':'From ')+S.money(rate)+'</b></span>':'');return '<article class="product-card wellone-card custom-idea-card" tabindex="0" data-open-custom-item="'+S.esc(item.id)+'"><button type="button" class="card-share-button" data-share-kind="custom-item" data-share-value="'+S.esc(item.id)+'" data-share-label="'+S.esc(item.title||'Customization idea')+'" aria-label="Share '+S.esc(item.title||'customization idea')+'">'+I('share')+'</button><div class="product-image-wrap ratio-3x4 product-card-slider" data-card-slider="custom-'+S.esc(item.id)+'"><div class="product-slide-track">'+([item.card_image_url||images[0]||'assets/product-placeholder.svg']).map((src,i)=>'<div class="product-slide" data-slide-index="'+i+'">'+img(src,item.title+' '+(i+1),'product-image')+'</div>').join('')+'</div></div>'+''+'<div class="product-info custom-idea-info">'+(!uniform&&category?'<p>'+S.esc(category.name)+'</p>':'')+'<h3>'+S.esc(item.title||'Customization idea')+'</h3>'+rateHtml+'<div class="custom-enquire-label">'+(isBulkRatesCustomItem(item)?'View rates':uniform?'Choose':sportswear?(isCorporateTeeItem(item)?'Choose fabric':'Choose type'):isPrintableCustomItem(item)?'Choose printing':tshirt?'Choose fabric':'Enquire')+' '+I('arrow')+'</div>'+'</div></article>'; }
   // Render only the visible batch; all items remain searchable without creating thousands of DOM nodes.
   const CARD_BATCH_SIZE=24;
   function catalogueGridKey(){return [state.screen,state.customCategoryId,state.screen==='search'?state.headerSearchQuery:catalogueSearchValue(state.screen==='readyMade'?'ready':'custom')].join(':');}
@@ -739,7 +780,7 @@
     const sizes=sportswearItemSizes(item),selection=selectedSportswearQty(item,baseRate);
     return '<section class="jersey-size-picker" data-jersey-size-picker><div class="custom-option-heading compact"><span class="eyebrow">SIZES & QUANTITY</span><h3>Sizes & quantity</h3></div><div class="jersey-size-list">'+sizes.map(row=>{
       const qty=Math.max(0,Math.floor(Number(state.sportswearSizeQty?.[row.size]||0)));const tracked=isPrintableCustomItem(item)&&!row.unlimited,available=Math.max(0,Math.floor(Number(row.stock||0))),out=tracked&&available===0;
-      return '<div class="jersey-size-row"><div class="jersey-size-label"><span class="uniform-size-and-stock"><b>'+S.esc(row.size)+'</b>'+(tracked?'<small class="printable-availability '+(out?'out':'')+'">'+(out?'Out of stock':available+' in stock')+'</small>':'')+((row.rate!==null||row.mrp!==null)?'<small class="catalogue-special-size-rate">'+sizeMrpRow(row,row.rate??baseRate,customDefaultMrp(item))+' '+S.money(row.rate??baseRate??0)+'</small>':'')+'</span>'+sizeMeasurementsHtml(row)+'</div><div class="uniform-qty-stepper"><button type="button" data-jersey-qty-minus="'+S.esc(row.size)+'" aria-label="Decrease '+S.esc(row.size)+'" '+(out?'disabled':'')+'>−</button><input type="number" min="0" max="'+(tracked?available:1000000)+'" step="1" inputmode="numeric" data-jersey-size-qty="'+S.esc(row.size)+'" value="'+qty+'" aria-label="'+S.esc(row.size)+' quantity" '+(out?'disabled':'')+'><button type="button" data-jersey-qty-plus="'+S.esc(row.size)+'" aria-label="Increase '+S.esc(row.size)+'" '+(out?'disabled':'')+'>+</button></div></div>';
+      return '<div class="jersey-size-row '+(out?'out-of-stock':'')+'"><div class="jersey-size-label"><span class="uniform-size-and-stock"><b>'+S.esc(row.size)+'</b>'+(tracked?'<small class="printable-availability '+(out?'out':'')+'">'+(out?'Out of stock':available+' in stock')+'</small>':'')+((row.rate!==null||row.mrp!==null)?'<small class="catalogue-special-size-rate">'+sizeMrpRow(row,row.rate??baseRate,customDefaultMrp(item))+' '+S.money(row.rate??baseRate??0)+'</small>':'')+'</span>'+sizeMeasurementsHtml(row)+'</div><div class="uniform-qty-stepper"><button type="button" data-jersey-qty-minus="'+S.esc(row.size)+'" aria-label="Decrease '+S.esc(row.size)+'" '+(out?'disabled':'')+'>−</button><input type="number" min="0" max="'+(tracked?available:1000000)+'" step="1" inputmode="numeric" data-jersey-size-qty="'+S.esc(row.size)+'" value="'+qty+'" aria-label="'+S.esc(row.size)+' quantity" '+(out?'disabled':'')+'><button type="button" data-jersey-qty-plus="'+S.esc(row.size)+'" aria-label="Increase '+S.esc(row.size)+'" '+(out?'disabled':'')+'>+</button></div></div>';
     }).join('')+'</div><div class="jersey-size-summary" data-jersey-qty-summary>'+(isPrintableCustomItem(item)?'<span>'+selection.totalQty+' garment'+(selection.totalQty===1?'':'s')+' selected</span>':jerseySizeSummaryHtml(selection))+'</div></section>';
   }
   function jerseySizeSummaryHtml(sel){return '<span>'+sel.totalQty+' item'+(sel.totalQty===1?'':'s')+' selected</span>'+(sel.totalQty?'<strong>Total '+S.money(sel.totalAmount)+'</strong>':'<small>Select at least one size</small>');}
@@ -1016,7 +1057,7 @@
         const count=row.unlimited===true?'∞':String(stock);
         // This is a price-preview selector, never a quantity or purchase control.
         const key=uniformQtyKey(option.id,size),selected=orderDetailsSelectedRow(item,sel)?.key===key;
-        return '<button type="button" class="order-details-size-button '+(selected?'selected':'')+'" data-order-details-size="'+S.esc(key)+'" aria-pressed="'+selected+'" aria-label="'+S.esc(size)+', '+(row.unlimited===true?'unlimited':stock+' available')+' — view single-unit rate">'+
+        return '<button type="button" class="order-details-size-button '+(selected?'selected ':'')+(!row.unlimited&&stock<=0?'out-of-stock':'')+'" data-order-details-size="'+S.esc(key)+'" aria-pressed="'+selected+'" aria-label="'+S.esc(size)+', '+(row.unlimited===true?'unlimited':stock+' available')+' — view single-unit rate">'+
           '<strong>'+S.esc(size)+'</strong><span class="order-details-size-dash" aria-hidden="true">–</span>'+
           '<span class="order-details-size-stock">'+count+'</span>'+
           '</button>';
@@ -1077,6 +1118,7 @@
   }
   function customItem(){
     const item=state.customCatalogItems.find(x=>String(x.id)===String(state.customItemId));if(!item||item.active===false)return customCatalog();const parent=customCategoryForItem(item);if(parent&&!customCategoryPubliclyAccessible(parent))return customCatalog();
+    if(isBulkRatesCustomItem(item))return bulkRatesDetail(item);
     ensureCatalogueGarmentDefaults(item);
     ensureOrderDetailsDefaultOption(item);
     const c=customCategoryForItem(item),busy=state.enquiryBusyId===String(item.id),sent=state.enquirySuccessId===String(item.id),logged=!!B?.customerSession?.()?.token,tshirt=isTshirtCustomItem(item),sportswear=isSportswearCustomItem(item),uniform=isUniformCustomItem(item),tshirtOptions=tshirt?customAvailableFabrics(item):[],sportsTypes=sportswear?sportswearTypes(item):[],sportsFabrics=sportswear?sportswearFabrics(item):[],selectedType=sportswear?sportsTypes.find(t=>String(t.id)===String(state.customSportswearTypeId)):null,selected=tshirt?tshirtOptions.find(x=>String(x.fabric.id)===String(state.customFabricId)):sportswear?sportsFabrics.find(x=>String(x.fabric.id)===String(state.customFabricId)):null,validQuality=!!selected&&selected.qualities.includes(state.customQuality),uniformSel=uniform?uniformSelection(item):null,images=uniform?uniformGalleryImages(item,uniformSel):(item.images||[]).filter(Boolean);
@@ -1763,7 +1805,7 @@
       state.screen='customCategory';
       window.scrollTo(0,0);
     }
-    state.customItemId=String(itemId);
+    state.customItemId=String(itemId);state.bulkRateQty='';
     state.customFabricId='';state.customQuality='';state.customSportswearTypeId='';state.sportswearSizeQty={};
     state.printableIncludePrint=false;state.printablePrintQty={};state.printableSelectedPrintIds=[];state.printableActivePrintId='';state.printableActivePrintSize='';
     state.uniformTopId='';state.uniformBottomId='';state.uniformOptionIds=[];state.uniformSizeQty={};state.uniformGalleryVariantId='';state.orderDetailsSelectedSize='';
@@ -1910,7 +1952,7 @@
     root.querySelectorAll('[data-close-print-info]').forEach(button=>button.addEventListener('click',e=>{if(e.target!==button&&button.classList.contains('print-info-backdrop'))return;if(history.state?.oneLineModal==='print-info')history.back();else {state.printInfoId='';render();}}));
     bindUniformOptionButtons();
     bindUniformActionDock();
-    bindUniformQuantityControls();bindOrderDetailsSizeButtons();bindJerseyQtyControls();bindPrintableQtyControls();
+    bindUniformQuantityControls();bindOrderDetailsSizeButtons();bindJerseyQtyControls();bindPrintableQtyControls();bindBulkRateCalculator();
     root.querySelectorAll('[data-product-color]').forEach(x=>x.addEventListener('click',()=>{state.color=x.dataset.productColor;state.previewImage='';state.bulkQty={};render();}));
     root.querySelectorAll('[data-product-image]').forEach(x=>x.addEventListener('click',()=>{if(state.selected)state.previewImage=x.dataset.productImage;render();}));
     root.querySelectorAll('[data-bulk-key]').forEach(x=>x.addEventListener('change',()=>{state.bulkQty[x.dataset.bulkKey]=Math.max(0,Number(x.value||0));render();}));

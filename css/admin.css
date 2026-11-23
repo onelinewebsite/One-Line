@@ -2071,3 +2071,11 @@ html,body{background:#f6f2f7;color:#241c27}
 @media(max-width:520px){.ready-stock-highlight-admin-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 54px 30px}.ready-stock-highlight-admin-row .highlight-order-controls{gap:2px}.ready-stock-highlight-admin-row .highlight-order-controls button{width:25px}}
 
 @media(max-width:520px){.all-item-highlights-admin .ready-stock-highlight-admin-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 54px 30px}}
+
+/* Dedicated quantity/price tier editor; uses existing custom-catalogue item uploads. */
+.bulk-rate-admin-list{display:grid;gap:12px}
+.bulk-rate-admin-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 36px;align-items:end;gap:10px;padding:12px;border:1px solid #ded7e3;border-radius:9px;background:#fff}
+.bulk-rate-admin-row label{display:grid;gap:6px;font-size:12px;font-weight:700}
+.bulk-rate-admin-row input{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid #d7d0dc;border-radius:6px;background:#fff;font:inherit}
+.bulk-rate-admin-row button{height:40px;border:1px solid #ecd3d7;border-radius:6px;background:#fff6f6;color:#a02030;cursor:pointer;font-size:20px}
+@media(max-width:640px){.bulk-rate-admin-row{grid-template-columns:repeat(2,minmax(0,1fr)) 36px}.bulk-rate-admin-row label:nth-child(3){grid-column:1/3}}

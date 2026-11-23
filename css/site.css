@@ -7442,3 +7442,42 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 /* v227: selectable size/stock boxes preview ONE unit price; purchasing stays disabled. */
 .order-details-catalogue-page .order-details-size-button.selected{border-color:#7b1488;background:#f8ecfa;box-shadow:inset 0 0 0 1px #7b1488}
 .order-details-catalogue-page .order-details-size-button.selected .order-details-size-stock{color:#9888a0}
+
+/* Highlight only out-of-stock labels and size/stock numbers in existing item details. */
+.order-details-catalogue-page .order-details-size-button.out-of-stock strong,
+.order-details-catalogue-page .order-details-size-button.out-of-stock .order-details-size-stock,
+.order-details-catalogue-page .order-details-size-button.out-of-stock.selected strong,
+.order-details-catalogue-page .order-details-size-button.out-of-stock.selected .order-details-size-stock,
+.uniform-custom-item-page .kids-uniform-size-qty-row.stock-aware.out .uniform-size-and-stock > b,
+.uniform-custom-item-page .kids-uniform-size-qty-row.stock-aware.out .uniform-size-and-stock > small,
+.uniform-custom-item-page .kids-uniform-option-button.out b,
+.uniform-custom-item-page .kids-uniform-option-button.out small,
+.jersey-size-row.out-of-stock .uniform-size-and-stock > b,
+.jersey-size-row.out-of-stock .printable-availability.out{color:#d21f32!important;opacity:1!important}
+.order-details-catalogue-page .order-details-size-button.out-of-stock{border-color:#e5a5ad}
+
+/* Bulk Rates: display and calculate prices only; never show purchase controls. */
+.bulk-rates-detail-page .bulk-rates-description{margin:8px 0 18px;color:#665d69;font-size:14px;line-height:1.65}
+.bulk-rates-detail-page .bulk-rates-panel{margin-top:24px}
+.bulk-rates-detail-page .bulk-rates-panel h2{font-size:19px;font-weight:800;margin:0 0 14px}
+.bulk-rates-detail-page .bulk-rate-tier-list{display:grid;gap:8px}
+.bulk-rates-detail-page .bulk-rate-tier{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;border:1px solid #e5dfe8;border-radius:10px;background:#fff}
+.bulk-rates-detail-page .bulk-rate-tier span{font-weight:750;color:#322b35}
+.bulk-rates-detail-page .bulk-rate-tier strong{font-size:18px;color:#25152c;white-space:nowrap}
+.bulk-rates-detail-page .bulk-rate-tier strong small{font-size:11px;font-weight:500;color:#776d7c}
+.bulk-rates-detail-page .bulk-rate-tier.selected{border-color:#8a2794;background:#fcf5fd}
+.bulk-rates-detail-page .bulk-rate-calculator{margin:24px 0 36px;padding:22px;border:1px solid #e3dbe8;border-radius:14px;background:#fff}
+.bulk-rates-detail-page .bulk-rate-calculator label{display:block;margin-bottom:9px;font-weight:800;font-size:14px}
+.bulk-rates-detail-page [data-bulk-rate-qty]{width:100%;max-width:280px;min-height:48px;border:1px solid #cfc5d2;border-radius:8px;padding:8px 14px;font-size:17px;font-weight:700;color:#241b27;background:#fff}
+.bulk-rates-detail-page [data-bulk-rate-qty]:focus-visible{outline:2px solid #8a2794;outline-offset:2px}
+.bulk-rates-detail-page .bulk-rate-quote{margin-top:18px}
+.bulk-rates-detail-page .bulk-rate-quote p{margin:0;font-size:13px;color:#716a75}
+.bulk-rates-detail-page .bulk-rate-result-line{display:flex;justify-content:space-between;gap:14px;padding:9px 0;font-size:14px;color:#4f4855}
+.bulk-rates-detail-page .bulk-rate-result-line strong{font-size:15px;color:#211827}
+.bulk-rates-detail-page .bulk-rate-total{margin-top:7px;padding-top:16px;border-top:1px solid #e6deea;font-weight:850}
+.bulk-rates-detail-page .bulk-rate-total strong{font-size:23px}
+@media(max-width:520px){.bulk-rates-detail-page .bulk-rate-tier{padding:12px}.bulk-rates-detail-page .bulk-rate-calculator{padding:16px}.bulk-rates-detail-page .bulk-rate-total strong{font-size:20px}}
+
+/* Make red stock labels fully legible even on disabled rows. */
+.uniform-custom-item-page .kids-uniform-size-qty-row.stock-aware.out,
+.uniform-custom-item-page .kids-uniform-option-button.out{opacity:1!important}
