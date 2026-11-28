@@ -56,11 +56,11 @@
 
   // Keep a direct Buy Now selection separate from the saved Cart, including after OTP / page reload.
   const DIRECT_ORDER_KEY='one-line-direct-checkout-v160';
-  try{const saved=JSON.parse(sessionStorage.getItem(DIRECT_ORDER_KEY)||'null');if(saved?.item&&Date.now()-Number(saved.at||0)<45*60*1000)state.directOrderItem=saved.item;else sessionStorage.removeItem(DIRECT_ORDER_KEY);}catch(_){try{sessionStorage.removeItem(DIRECT_ORDER_KEY);}catch(__){}}
+  try{const saved=JSON.parse(sessionStorage.getItem(DIRECT_ORDER_KEY)||'null');if(saved?.item&&Date.now()-Number(saved.at||0)<45*60*1000){state.directOrderItem=saved.item;if(saved.item.design?.kind==='id_card_order')sessionStorage.removeItem(DIRECT_ORDER_KEY);}else sessionStorage.removeItem(DIRECT_ORDER_KEY);}catch(_){try{sessionStorage.removeItem(DIRECT_ORDER_KEY);}catch(__){}}
   function clearDirectCheckout(){state.directOrderItem=null;try{sessionStorage.removeItem(DIRECT_ORDER_KEY);}catch(_){}}
   function startDirectCheckout(item){
     ensureCartKey(item);state.directOrderItem=item;state.checkoutStep=1;state.orderPlaced=false;state.redeemInput='';state.redeemApplied=null;state.redeemError='';
-    try{sessionStorage.setItem(DIRECT_ORDER_KEY,JSON.stringify({at:Date.now(),item}));}catch(_){}
+    try{if(item.design?.kind==='id_card_order')sessionStorage.removeItem(DIRECT_ORDER_KEY);else sessionStorage.setItem(DIRECT_ORDER_KEY,JSON.stringify({at:Date.now(),item}));}catch(_){}
     go('checkout');
   }
   const checkoutItems=()=>state.directOrderItem?[state.directOrderItem]:state.cart;
@@ -1145,23 +1145,30 @@
   }
   function uniformSizeQuantityPicker(sel){const option=uniformActiveOption(sel);if(!option)return'';const rows=(option.sizes||[]).filter(x=>String(x.size||'').trim());return '<div class="kids-uniform-item-size-groups active-uniform-size-editor"><section class="kids-uniform-item-size-group"><div class="kids-uniform-size-qty-head"><span>'+S.esc(option.name)+' sizes</span></div>'+(rows.length?'<div class="kids-uniform-size-qty-grid">'+rows.map(row=>{const size=String(row.size||''),stock=Math.max(0,Math.floor(Number(row.stock||0))),key=uniformQtyKey(option.id,size),qty=Math.max(0,Math.min(row.unlimited?Number.MAX_SAFE_INTEGER:stock,Math.floor(Number(state.uniformSizeQty?.[key]||0)))),out=!row.unlimited&&stock<=0;return '<div class="kids-uniform-size-qty-row stock-aware '+(out?'out':'')+'"><span class="uniform-size-stock-inline"><span class="uniform-size-and-stock"><b>'+S.esc(size)+'</b>'+(row.unlimited?'':'<small>'+(out?'Out of stock':stock+' in stock')+'</small>')+((row.rate!==null&&row.rate!==undefined&&row.rate!==''||row.mrp!==null&&row.mrp!==undefined)?'<small class="catalogue-special-size-rate">'+sizeMrpRow(row,uniformEffectiveRate(option,row),uniformOptionMrp(option))+' '+S.money(uniformEffectiveRate(option,row)??0)+'</small>':'')+'</span>'+sizeMeasurementsHtml(row)+'</span><div class="uniform-qty-stepper"><button type="button" data-uniform-qty-minus="'+S.esc(key)+'" aria-label="Decrease '+S.esc(option.name)+' '+S.esc(size)+'" '+(out?'disabled':'')+'>−</button><input type="number" min="0" '+(row.unlimited?'data-unlimited-stock="1"':'max="'+stock+'"')+' step="1" inputmode="numeric" data-uniform-size-qty="'+S.esc(key)+'" value="'+qty+'" aria-label="'+S.esc(option.name)+' '+S.esc(size)+' quantity" '+(out?'disabled':'')+'><button type="button" data-uniform-qty-plus="'+S.esc(key)+'" aria-label="Increase '+S.esc(option.name)+' '+S.esc(size)+'" '+(out?'disabled':'')+'>+</button></div></div>';}).join('')+'</div>':'')+'</section></div>'; }
   function scrollToUniformChoices(){requestAnimationFrame(()=>root.querySelector('[data-uniform-change-section]')?.scrollIntoView({behavior:'smooth',block:'start'}));}
-  const ID_CARD_MAX_ROWS=50,ID_CARD_MAX_BYTES=5500000;
+  // No fixed card-count limit. Photos are uploaded separately at submission.
   let idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};
   function idCardDraftFor(item){
     if(String(idCardDraft.itemId)!==String(item.id)){idCardDraft={itemId:String(item.id),variantId:'',rows:[{}],pending:0};}
+    const variants=uniformGarments(item);
+    if(!variants.some(v=>String(v.id)===String(idCardDraft.variantId))&&!idCardDraft.rows.some(row=>Object.values(row).some(Boolean))){idCardDraft.variantId=String(variants[0]?.id||'');}
     return idCardDraft;
   }
   function idCardInput(f,row,index){
     const value=String(row[f.id]??''),attr=' data-id-card-entry="'+index+'" data-id-card-field="'+S.esc(f.id)+'" aria-label="'+S.esc(f.title)+' for card '+(index+1)+'" '+(f.required?'required ':'');
     if(f.type==='image')return '<div class="id-card-photo-control">'+(S.idCardPhoto(value)?'<img src="'+S.esc(value)+'" alt="'+S.esc(f.title)+'"><button type="button" data-id-card-clear-photo="'+index+'" data-id-card-field="'+S.esc(f.id)+'">Remove photo</button>':'')+'<label class="id-card-upload"><input type="file" accept="image/jpeg,image/png,image/webp" '+attr.replace('required ','')+'><span>'+(value?'Change photo':'Choose photo')+'</span></label></div>';
-    if(f.type==='textarea')return '<textarea rows="3" maxlength="1000" '+attr+'>'+S.esc(value)+'</textarea>';
+    if(f.type==='textarea')return '<textarea rows="2" cols="12" maxlength="1000" '+attr+'>'+S.esc(value)+'</textarea>';
     if(f.type==='select')return '<select '+attr+'><option value="">Select</option>'+f.options.map(o=>'<option value="'+S.esc(o)+'" '+(value===o?'selected':'')+'>'+S.esc(o)+'</option>').join('')+'</select>';
     const type=f.type==='number'?'text':f.type;
     return '<input type="'+type+'" '+(f.type==='number'?'inputmode="decimal" ':'')+'maxlength="200" '+attr+' value="'+S.esc(value)+'">';
   }
+  function idCardEntryRow(fields,row,i,count){
+    return '<tr><th scope="row">'+(i+1)+'</th>'+fields.map(f=>'<td>'+idCardInput(f,row,i)+'</td>').join('')+'<td><button type="button" class="id-card-remove-row" data-id-card-remove="'+i+'" aria-label="Remove card '+(i+1)+'" '+(count===1?'disabled':'')+'>×</button></td></tr>';
+  }
+  function idCardTotalHtml(count,rate){return '<span>'+count+' card'+(count===1?'':'s')+' × '+S.money(rate)+'</span><b>'+S.money(count*rate)+'</b>';}
   function idCardPicker(item){
     const draft=idCardDraftFor(item),variants=uniformGarments(item),active=variants.find(v=>String(v.id)===String(draft.variantId)),fields=active?S.idCardVariantFields(item,active.id).filter(f=>f.title):[],rate=active?S.idCardRate(item,active):null;
-    return '<section class="kids-uniform-picker id-card-picker"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><span>Choose ID card variant</span><div>'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(active?.id===v.id?'active':'')+'" aria-pressed="'+(active?.id===v.id)+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!variants.length?'<p>No variants are available right now.</p>':!active?'<p class="id-card-hint">Select a variant to enter your card details.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':'<div class="id-card-form"><header><h3>Enter ID card details</h3><p>Each row is one card. Fields marked * are required. Photos and details are saved with your order.</p></header><div class="id-card-entries-scroll"><table class="id-card-entries"><thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':' <small>Optional</small>')+'</th>').join('')+'<th>Remove</th></tr></thead><tbody>'+draft.rows.map((row,i)=>'<tr><th scope="row">'+(i+1)+'</th>'+fields.map(f=>'<td><span class="id-card-mobile-label">'+S.esc(f.title)+(f.required?' *':' (optional)')+'</span>'+idCardInput(f,row,i)+'</td>').join('')+'<td><button type="button" class="id-card-remove-row" data-id-card-remove="'+i+'" '+(draft.rows.length===1?'disabled':'')+'>Remove</button></td></tr>').join('')+'</tbody></table></div><button type="button" class="secondary id-card-add-row" data-id-card-add-row '+(draft.rows.length>=ID_CARD_MAX_ROWS?'disabled':'')+'>+ Add another card</button><div class="kids-uniform-order-total"><span>'+draft.rows.length+' card'+(draft.rows.length===1?'':'s')+' × '+S.money(rate)+'</span><b>'+S.money(draft.rows.length*rate)+'</b></div><p class="id-card-hint">Up to 50 cards per variant submission, depending on photo size.</p></div>'))+'</section>';
+    draft.schema=JSON.stringify(fields);
+    return '<section class="kids-uniform-picker id-card-picker"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><span>Choose ID card variant</span><div>'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(String(active?.id)===String(v.id)?'active':'')+'" aria-pressed="'+(String(active?.id)===String(v.id))+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!active?'<p>No variants are available right now.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':'<div class="id-card-form"><h3>Enter ID card details</h3><div class="id-card-entries-scroll" tabindex="0" aria-label="ID card details, scroll horizontally for more fields"><table class="id-card-entries"><thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</th>').join('')+'<th aria-label="Remove card"></th></tr></thead><tbody>'+draft.rows.map((row,i)=>idCardEntryRow(fields,row,i,draft.rows.length)).join('')+'</tbody></table></div><div class="id-card-form-footer"><button type="button" class="id-card-add-row" data-id-card-add-row>+ Add another card</button><div class="kids-uniform-order-total" data-id-card-total>'+idCardTotalHtml(draft.rows.length,rate)+'</div></div></div>'))+'</section>';
   }
   async function idCardReadPhoto(file){
     if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12000000)throw new Error('Choose a JPG, PNG or WebP image up to 12 MB.');
@@ -1177,36 +1184,87 @@
     }finally{URL.revokeObjectURL(url);}
   }
   function bindIdCardPicker(){
-    const item=state.customCatalogItems.find(x=>String(x.id)===String(state.customItemId));if(!item||!isIdCardItem(item))return;const draft=idCardDraftFor(item);
-    const redraw=()=>{const picker=root.querySelector('.id-card-picker');if(picker){picker.outerHTML=idCardPicker(item);bindIdCardPicker();}};
-    root.querySelectorAll('[data-id-card-variant]').forEach(btn=>btn.addEventListener('click',()=>{
-      const next=btn.dataset.idCardVariant;if(draft.variantId===next)return;if(draft.pending){showToast('Wait for the photo to finish loading.');return;}
-      const sameFields=draft.variantId&&JSON.stringify(S.idCardVariantFields(item,draft.variantId))===JSON.stringify(S.idCardVariantFields(item,next));
-      if(!sameFields&&draft.rows.some(row=>Object.values(row).some(Boolean))&&!confirm('This variant uses different fields. Changing variant will clear the entered card details. Continue?'))return;
-      draft.variantId=next;if(!sameFields)draft.rows=[{}];state.uniformGalleryVariantId=next;state.uniformOptionIds=[next];state.uniformTopId='';state.uniformBottomId='';render();
-    }));
-    root.querySelectorAll('[data-id-card-entry]').forEach(el=>{
-      const row=draft.rows[Number(el.dataset.idCardEntry)],field=el.dataset.idCardField;if(!row)return;
-      if(el.type!=='file'){el.addEventListener('input',()=>{row[field]=el.value;});el.addEventListener('change',()=>{row[field]=el.value;});return;}
-      el.addEventListener('change',async()=>{const file=el.files?.[0];if(!file)return;draft.pending++;el.disabled=true;try{const image=await idCardReadPhoto(file);if(idCardDraft!==draft||!draft.rows.includes(row))return;const old=row[field];row[field]=image;if(JSON.stringify(draft.rows).length>ID_CARD_MAX_BYTES){if(old)row[field]=old;else delete row[field];throw new Error('Too many photos in this submission. Add fewer cards and submit another batch.');}redraw();}catch(err){showToast(err.message||'Could not load photo.');}finally{draft.pending--;el.disabled=false;}});
+    const item=state.customCatalogItems.find(x=>String(x.id)===String(state.customItemId)),picker=root.querySelector('.id-card-picker');if(!item||!isIdCardItem(item)||!picker||picker.dataset.idCardBound)return;
+    picker.dataset.idCardBound='1';const draft=idCardDraftFor(item);
+    const currentPicker=()=>root.querySelector('.id-card-picker');
+    const redraw=()=>{const view=currentPicker();if(!view||idCardDraft!==draft)return;const scroll=view.querySelector('.id-card-entries-scroll')?.scrollLeft||0;view.outerHTML=idCardPicker(item);const next=currentPicker()?.querySelector('.id-card-entries-scroll');if(next)next.scrollLeft=scroll;bindIdCardPicker();};
+    const updateTotal=()=>{const active=uniformGarments(item).find(v=>String(v.id)===String(draft.variantId)),rate=S.idCardRate(item,active),total=currentPicker()?.querySelector('[data-id-card-total]');if(total&&rate!==null)total.innerHTML=idCardTotalHtml(draft.rows.length,rate);};
+    const inputValue=e=>{const el=e.target.closest('[data-id-card-entry]');if(!el||el.type==='file')return;const row=draft.rows[Number(el.dataset.idCardEntry)];if(row)row[el.dataset.idCardField]=el.value;};
+    picker.addEventListener('input',inputValue);
+    picker.addEventListener('change',async e=>{
+      const el=e.target.closest('[data-id-card-entry]');if(!el)return;if(el.type!=='file'){inputValue(e);return;}
+      const row=draft.rows[Number(el.dataset.idCardEntry)],field=el.dataset.idCardField,file=el.files?.[0];if(!row||!file)return;
+      draft.pending++;el.disabled=true;
+      try{const image=await idCardReadPhoto(file);if(idCardDraft!==draft||!draft.rows.includes(row))return;row[field]=image;
+        const i=draft.rows.indexOf(row),active=uniformGarments(item).find(v=>String(v.id)===String(draft.variantId)),f=S.idCardVariantFields(item,active?.id).find(x=>x.id===field);
+        const input=[...currentPicker()?.querySelectorAll('[data-id-card-entry][type=file]')||[]].find(x=>Number(x.dataset.idCardEntry)===i&&x.dataset.idCardField===field);
+        if(f&&input)input.closest('td').innerHTML=idCardInput(f,row,i);
+      }catch(err){showToast(err.message||'Could not load photo.');}finally{draft.pending--;el.disabled=false;}
     });
-    root.querySelectorAll('[data-id-card-clear-photo]').forEach(btn=>btn.addEventListener('click',()=>{delete draft.rows[Number(btn.dataset.idCardClearPhoto)]?.[btn.dataset.idCardField];redraw();}));
-    root.querySelector('[data-id-card-add-row]')?.addEventListener('click',()=>{if(draft.rows.length<ID_CARD_MAX_ROWS){draft.rows.push({});redraw();}});
-    root.querySelectorAll('[data-id-card-remove]').forEach(btn=>btn.addEventListener('click',()=>{if(draft.rows.length>1){draft.rows.splice(Number(btn.dataset.idCardRemove),1);redraw();}}));
+    picker.addEventListener('click',e=>{
+      const btn=e.target.closest('button');if(!btn||btn.disabled)return;
+      if(btn.hasAttribute('data-id-card-variant')){
+        const next=btn.dataset.idCardVariant;if(draft.variantId===next)return;if(draft.pending){showToast('Wait for the photo to finish loading.');return;}
+        const sameFields=draft.variantId&&JSON.stringify(S.idCardVariantFields(item,draft.variantId))===JSON.stringify(S.idCardVariantFields(item,next));
+        if(!sameFields&&draft.rows.some(row=>Object.values(row).some(Boolean))&&!confirm('This variant uses different fields. Changing variant will clear the entered card details. Continue?'))return;
+        draft.variantId=next;if(!sameFields)draft.rows=[{}];state.uniformGalleryVariantId=next;state.uniformOptionIds=[next];state.uniformTopId='';state.uniformBottomId='';render();return;
+      }
+      if(btn.hasAttribute('data-id-card-clear-photo')){const i=Number(btn.dataset.idCardClearPhoto),row=draft.rows[i],field=btn.dataset.idCardField;if(row){delete row[field];const f=S.idCardVariantFields(item,draft.variantId).find(x=>x.id===field);if(f)btn.closest('td').innerHTML=idCardInput(f,row,i);}return;}
+      if(btn.hasAttribute('data-id-card-add-row')){
+        const row={},i=draft.rows.length;draft.rows.push(row);
+        const fields=S.idCardVariantFields(item,draft.variantId).filter(f=>f.title),body=picker.querySelector('.id-card-entries tbody');
+        if(body){body.insertAdjacentHTML('beforeend',idCardEntryRow(fields,row,i,draft.rows.length));if(i===1){const first=body.querySelector('[data-id-card-remove="0"]');if(first)first.disabled=false;}updateTotal();}
+        else redraw();return;
+      }
+      if(btn.hasAttribute('data-id-card-remove')&&draft.rows.length>1){draft.rows.splice(Number(btn.dataset.idCardRemove),1);redraw();}
+    });
   }
   function idCardReadOnlyDetails(d){
     const fields=d.idCardFields||[],entries=d.idCardEntries||[];
     if(!fields.length||!entries.length)return '';
-    return '<details class="id-card-review"><summary>View card details ('+entries.length+')</summary><div class="id-card-review-list">'+entries.map((row,i)=>'<section><b>Card '+(i+1)+'</b><dl>'+fields.map(f=>'<div><dt>'+S.esc(f.title)+'</dt><dd>'+(f.type==='image'&&S.idCardPhoto(row[f.id])?'<img loading="lazy" src="'+S.esc(row[f.id])+'" alt="'+S.esc(f.title)+'">':S.esc(row[f.id]||'—'))+'</dd></div>').join('')+'</dl></section>').join('')+'</div></details>';
+    return '<details class="id-card-review"><summary>View card details ('+entries.length+')</summary><div class="id-card-review-list">'+entries.map((row,i)=>'<section><b>Card '+(i+1)+'</b><dl>'+fields.map(f=>'<div><dt>'+S.esc(f.title)+'</dt><dd>'+(f.type==='image'&&S.idCardPhoto(row[f.id])?'<img loading="lazy" src="'+S.esc(row[f.id])+'" alt="'+S.esc(f.title)+'">':f.type==='image'&&S.idCardPhotoRef(row[f.id])?'<img loading="lazy" data-id-card-photo-path="'+S.esc(S.idCardPhotoRef(row[f.id]))+'" alt="'+S.esc(f.title)+'">':S.esc(row[f.id]||'—'))+'</dd></div>').join('')+'</dl></section>').join('')+'</div></details>';
+  }
+  // Keep credentials and signed URLs in memory only, never in the public catalogue
+  // or browser storage. Legacy base64 photos remain viewable.
+  let idCardPreviewSession='',idCardPreviewCache=new Map();
+  async function bindPrivateIdCardPreviews(){
+    const session=B?.customerSession?.()?.token||'';
+    if(idCardPreviewSession!==session){idCardPreviewSession=session;idCardPreviewCache.clear();}
+    if(!session)return;
+    for(const details of root.querySelectorAll('.id-card-review')){
+      if(details.dataset.privatePhotosBound)continue;details.dataset.privatePhotosBound='1';
+      const load=async()=>{
+        if(!details.open||idCardPreviewSession!==session)return;
+        const nodes=[...details.querySelectorAll('[data-id-card-photo-path]')],paths=[...new Set(nodes.map(n=>n.dataset.idCardPhotoPath))],missing=paths.filter(path=>(idCardPreviewCache.get(path)?.until||0)<Date.now());
+        try{
+          for(let i=0;i<missing.length;i+=100){const urls=await B.customerIdCardPhotoUrls(missing.slice(i,i+100));if(idCardPreviewSession!==session)return;for(const [path,url] of Object.entries(urls))idCardPreviewCache.set(path,{url,until:Date.now()+240000});}
+          if(idCardPreviewSession!==session)return;for(const node of nodes){const url=idCardPreviewCache.get(node.dataset.idCardPhotoPath)?.url;if(url&&node.isConnected){node.src=url;node.addEventListener('error',()=>{if(node.dataset.idCardPhotoRetried)return;node.dataset.idCardPhotoRetried='1';idCardPreviewCache.delete(node.dataset.idCardPhotoPath);if(details.open)setTimeout(()=>void load(),1500);},{once:true});}}
+        }catch(_){/* Keep the entry usable; reopen details to retry. */}
+      };
+      details.addEventListener('toggle',()=>void load());if(details.open)void load();
+    }
+  }
+  async function prepareIdCardPrivatePhotos(cartItem,draft){
+    const session=B?.customerSession?.();if(!session?.token)throw new Error('Sign in to upload ID card photos.');
+    const fields=cartItem.design.idCardFields.filter(f=>f.type==='image'),entries=cartItem.design.idCardEntries,photos=[...new Set(entries.flatMap(row=>fields.map(f=>row[f.id])).filter(value=>S.idCardPhoto(value)))];
+    if(!photos.length)return cartItem;
+    // Deduplicate within this submission; successful uploads are reused on retries.
+    if(draft.photoSession!==session.token){draft.photoSession=session.token;draft.photoRefs=new Map();}
+    const refs=draft.photoRefs,missing=photos.filter(photo=>!refs.has(photo));let next=0;
+    const workers=Array.from({length:Math.min(4,missing.length)},async()=>{while(next<missing.length){const photo=missing[next++];const ref=await B.uploadIdCardPhoto(photo);refs.set(photo,ref);}});
+    const results=await Promise.allSettled(workers),failure=results.find(result=>result.status==='rejected');if(failure)throw failure.reason;
+    if(B?.customerSession?.()?.token!==session.token)throw new Error('Your session changed. Sign in again to continue.');
+    for(const row of entries)for(const f of fields){if(S.idCardPhoto(row[f.id]))row[f.id]=refs.get(row[f.id]);}
+    return cartItem;
   }
   function idCardCartItem(item){
     const draft=idCardDraftFor(item),variant=uniformGarments(item).find(v=>String(v.id)===String(draft.variantId));
     if(!variant)throw new Error('Choose an ID card variant.');if(draft.pending)throw new Error('Wait for all photos to finish loading.');
     const fields=S.idCardVariantFields(item,variant.id).filter(f=>f.title),rate=S.idCardRate(item,variant);
+    if(draft.schema&&draft.schema!==JSON.stringify(fields))throw new Error('This ID card form has changed. Reopen the item to use the latest fields.');
     if(!fields.length||rate===null||!variant.sizes.some(r=>r.size==='ID Card'&&r.unlimited))throw new Error('This variant is not ready for online orders.');
-    if(draft.rows.length<1||draft.rows.length>ID_CARD_MAX_ROWS)throw new Error('Enter between 1 and 50 cards.');
+    if(draft.rows.length<1)throw new Error('Enter at least one card.');
     const entries=draft.rows.map((row,i)=>Object.fromEntries(fields.map(f=>{const val=String(row[f.id]??'').trim(),error=S.idCardFieldError(f,val);if(error)throw new Error('Card '+(i+1)+': '+error);return [f.id,val];})));
-    if(JSON.stringify(entries).length>ID_CARD_MAX_BYTES)throw new Error('Too many photos. Submit fewer cards at a time.');
     const qty=entries.length,total=qty*rate,category=customCategoryForItem(item),images=(variant.images||[]).length?variant.images:(item.images||[]),cardImage=item.card_image_url||images[0]||'';
     return{itemType:'uniform_order',custom:true,name:item.title,code:item.display_id||item.id,qty,price:rate,total,image:images[0]||cardImage,detail:variant.name+' · '+qty+' ID card'+(qty===1?'':'s'),design:{kind:'id_card_order',categoryMode:'id_card',catalogueSection:'custom',categoryId:item.category_id,categoryName:category?.name||'ID Card',itemId:item.id,itemTitle:item.title,variantId:variant.id,variantName:variant.name,idCardFields:fields,idCardEntries:entries,unitRate:rate,totalPieces:qty,totalUnits:qty,totalAmount:total,cardImage,images}};
   }
@@ -1253,11 +1311,11 @@
     const actionArea=isDisplayOnlyOrderDetailsItem(item)?'':(printable||(isCorporateTeeItem(item)&&tshirt))?'<div class="uniform-order-actions printable-order-actions"><button class="secondary wide" type="button" data-action="printable-add-cart" data-item-id="'+S.esc(item.id)+'" '+' '+'>Add to cart '+I('cart')+'</button><button class="primary wide" type="button" data-action="printable-buy-now" data-item-id="'+S.esc(item.id)+'" '+' '+'>Buy now '+I('arrow')+'</button></div>':sportswear?'<div class="uniform-order-actions printable-order-actions"><button class="secondary wide" type="button" data-action="jersey-add-cart" data-item-id="'+S.esc(item.id)+'">Add to cart '+I('cart')+'</button><button class="primary wide" type="button" data-action="jersey-buy-now" data-item-id="'+S.esc(item.id)+'">Buy now '+I('arrow')+'</button></div>':uniform?'<div class="uniform-actions-anchor" data-uniform-actions-anchor><div class="uniform-order-actions" data-uniform-order-actions><button class="secondary wide uniform-add-cart-button" data-action="uniform-add-cart" data-item-id="'+S.esc(item.id)+'">'+(isOrderDetailsItem(item)?'Add selected to cart':'Add to cart')+' '+I('cart')+'</button><button class="primary wide" data-action="uniform-buy-now" data-item-id="'+S.esc(item.id)+'">'+(isOrderDetailsItem(item)?'Buy selected now':'Buy now')+' '+I('arrow')+'</button></div></div>':'<button class="primary wide custom-catalog-enquiry-button '+(sent?'sent':'')+'" data-action="custom-catalog-enquiry" data-item-id="'+S.esc(item.id)+'" '+(busy||sent||(isCorporateTeeItem(item)&&!ready)?'disabled':'')+'>'+(sent?'Enquiry sent '+I('check'):busy?'Sending…':'Enquire '+I('arrow'))+'</button>';
     const customerDetails=[item.customer_detail_1,item.customer_detail_2].map(v=>String(v||'').trim()).filter(Boolean),customerDetailsHtml=customerDetails.length?'<div class="catalogue-public-details catalogue-public-details-bottom" aria-label="Item details">'+customerDetails.map((v,i)=>(i?'<span class="catalogue-detail-separator" aria-hidden="true">|</span>':'')+'<span>'+S.esc(v)+'</span>').join('')+'</div>':'';
     const uniformDisplayId=String(item.display_id||(uniform?uniformConfig(item).display_id:'')||item.id).trim(),shareButton='<button type="button" class="inline-share-button item-title-share custom-item-title-share" data-share-kind="custom-item" data-share-value="'+S.esc(item.id)+'" data-share-label="'+S.esc(item.title||'Customization idea')+'" aria-label="Share item">'+I('share')+'<span>Share</span></button>';
-    return '<main data-order-details-item-id="'+S.esc(item.id)+'" class="product-fullscreen custom-item-page '+(isOrderDetailsItem(item)?'order-details-catalogue-page ':'')+(uniform?'uniform-custom-item-page ':'')+(isCorporateTeeItem(item)?'corporate-tee-detail-page ':'')+(c?.catalogue_section==='ready'?'ready-made-detail-page ':'')+'screen screen-enter"><div class="product-full-inner custom-item-inner"><section class="product-full-media">'+detailSlider(images,item.title||'Customization idea')+'</section><section class="product-full-info custom-item-info"><div class="custom-item-meta-row"><span class="eyebrow">'+(c?.catalogue_section==='ready'?'READY MADE':'CUSTOM CATALOGUE')+(c?' / '+S.esc(c.name):'')+'</span>'+(uniformDisplayId?'<div class="custom-uniform-item-id"><span>ID</span><b>'+S.esc(uniformDisplayId)+'</b></div>':'')+'</div>'+'<div class="item-detail-title-row custom-item-title-row"><h1>'+S.esc(item.title||'Customization idea')+'</h1>'+shareButton+'</div>'+(uniform?'<div class="custom-item-rate uniform-live-price" data-uniform-live-rate>'+uniformPriceHtml(item,uniformSel)+'</div>':(selectedRate!==null?'<div class="custom-item-rate">'+crossedMrpHtml(customDefaultMrp(item),selectedRate)+ratePrefix+S.money(selectedRate)+'</div>':''))+readyStockHighlightsHtml(item)+picker+actionArea+customerDetailsHtml+'</section></div></main>';
+    return '<main data-order-details-item-id="'+S.esc(item.id)+'" class="product-fullscreen custom-item-page '+(isOrderDetailsItem(item)?'order-details-catalogue-page ':'')+(uniform?'uniform-custom-item-page ':'')+(isIdCardItem(item)?'id-card-detail-page ':'')+(isCorporateTeeItem(item)?'corporate-tee-detail-page ':'')+(c?.catalogue_section==='ready'?'ready-made-detail-page ':'')+'screen screen-enter"><div class="product-full-inner custom-item-inner"><section class="product-full-media">'+detailSlider(images,item.title||'Customization idea')+'</section><section class="product-full-info custom-item-info"><div class="custom-item-meta-row"><span class="eyebrow">'+(c?.catalogue_section==='ready'?'READY MADE':'CUSTOM CATALOGUE')+(c?' / '+S.esc(c.name):'')+'</span>'+(uniformDisplayId?'<div class="custom-uniform-item-id"><span>ID</span><b>'+S.esc(uniformDisplayId)+'</b></div>':'')+'</div>'+'<div class="item-detail-title-row custom-item-title-row"><h1>'+S.esc(item.title||'Customization idea')+'</h1>'+shareButton+'</div>'+(uniform?'<div class="custom-item-rate uniform-live-price" data-uniform-live-rate>'+uniformPriceHtml(item,uniformSel)+'</div>':(selectedRate!==null?'<div class="custom-item-rate">'+crossedMrpHtml(customDefaultMrp(item),selectedRate)+ratePrefix+S.money(selectedRate)+'</div>':''))+readyStockHighlightsHtml(item)+picker+actionArea+customerDetailsHtml+'</section></div></main>';
   }
   function resetUniformDetailAfterCart(item){
     if(isIdCardItem(item))idCardDraft={itemId:String(item.id),variantId:'',rows:[{}],pending:0};
-    state.uniformOptionIds=[];state.uniformSizeQty={};state.uniformGalleryVariantId='';state.uniformTopId='';state.uniformBottomId='';
+    state.uniformOptionIds=[];state.uniformSizeQty={};state.uniformGalleryVariantId=isIdCardItem(item)?idCardDraftFor(item).variantId:'';state.uniformTopId='';state.uniformBottomId='';
     if(state.screen!=='customItem'||String(state.customItemId)!==String(item.id))return;
     // Refresh only the selection UI, not the whole app, so the cart success
     // confirmation stays visible and no page-level scroll is triggered.
@@ -1285,7 +1343,7 @@
     try{const client=B?.supa?.();if(client){const latest=await client.from('custom_catalog_items').select('*').eq('id',item.id).maybeSingle();if(!latest.error&&latest.data){item=latest.data;const at=state.customCatalogItems.findIndex(x=>String(x.id)===String(item.id));if(at>=0)state.customCatalogItems[at]=latest.data;}}}catch(_){}
     if(isDisplayOnlyOrderDetailsItem(item)){showToast('This item is for display only.');return;}
     if(isIdCardItem(item)){
-      let cartItem;try{cartItem=idCardCartItem(item);}catch(err){showToast(err.message);return;}
+      let cartItem;try{cartItem=idCardCartItem(item);const picker=root.querySelector('.id-card-picker');if(picker)picker.inert=true;try{await prepareIdCardPrivatePhotos(cartItem,idCardDraftFor(item));}finally{if(picker)picker.inert=false;}}catch(err){showToast(err.message||'Could not prepare ID card photos.');return;}
       if(buyNow){idCardDraft={itemId:String(item.id),variantId:'',rows:[{}],pending:0};state.uniformGalleryVariantId='';startDirectCheckout(cartItem);}else{cartAdded=await addCart(cartItem,false);if(cartAdded)resetUniformDetailAfterCart(item);}return;
     }
     const sel=uniformSelection(item);if(!sel.selectedOptions.length){render();showToast('Select at least one variant.');return;}if(!sel.totalPieces){showToast('Choose a size quantity within available stock.');return;}
@@ -1827,18 +1885,24 @@
     if(state.screen==='customize'){root.innerHTML='<div class="view-root customizer-only-root"><div class="customizer-screen-wrap"><div id="designer-root"></div>'+footer()+'</div>'+authModal()+toast()+'</div>';window.OneLineDesigner.mount(document.getElementById('designer-root'),{onBack:()=>navigateBack('home'),onAdd:async item=>{item.itemType='custom_design';if(!(B?.customerSession?.()?.token)){state.pendingCustomItem=item;state.pendingAction='custom-add';state.authModal=true;state.authStep='phone';state.authError='';render();return false;}const added=await addCart(item,true);if(added)clearDesignerAfterCart();return added;},onBuy:async item=>{item.itemType='custom_design';if(!(B?.customerSession?.()?.token)){state.pendingCustomItem=item;state.pendingAction='custom-buy-now';state.authModal=true;state.authStep='phone';state.authError='';render();return false;}startDirectCheckout(item);return true;}});syncModalScrollLock();bind();return;}
     if(state.screen==='teamUpload'){root.innerHTML='<div class="view-root team-only-root">'+page()+authModal()+toast()+'</div>';syncModalScrollLock();bind();return;}
     const audience='retail';
-    const priorOrderMedia=state.screen==='customItem'?root.querySelector('.order-details-catalogue-page .product-full-media'):null;
+    const priorIdCardScroll=state.screen==='customItem'?root.querySelector('.id-card-detail-page .id-card-entries-scroll'):null,priorIdCardItem=priorIdCardScroll?.closest('[data-order-details-item-id]')?.dataset.orderDetailsItemId,priorLeft=priorIdCardScroll?.scrollLeft||0;
+    const priorFocus=document.activeElement?.closest?.('.id-card-detail-page [data-id-card-entry]'),priorFocusId=priorFocus?{row:priorFocus.dataset.idCardEntry,field:priorFocus.dataset.idCardField,start:priorFocus.selectionStart,end:priorFocus.selectionEnd}:null;
+    const priorOrderMedia=state.screen==='customItem'?root.querySelector('.order-details-catalogue-page .product-full-media,.id-card-detail-page .product-full-media'):null;
     const priorItemId=priorOrderMedia?.closest('[data-order-details-item-id]')?.dataset.orderDetailsItemId||'';
     const priorGallery=priorOrderMedia?[...priorOrderMedia.querySelectorAll('[data-zoom-image]')].map(x=>x.dataset.zoomImage):[];
     root.innerHTML='<div class="view-root has-site-header">'+header()+inlineHeaderSearch()+page()+footer()+bottom()+filterModal(audience)+(state.legal?legal():'')+(state.paymentDemo?paymentModal():'')+authModal()+imageZoomModal()+printInfoModal()+toast()+whatsappFloat()+'</div>';
     if(priorOrderMedia){
-      const nextMedia=root.querySelector('.order-details-catalogue-page .product-full-media');
+      const nextMedia=root.querySelector('.order-details-catalogue-page .product-full-media,.id-card-detail-page .product-full-media');
       const nextId=nextMedia?.closest('[data-order-details-item-id]')?.dataset.orderDetailsItemId||'';
       const nextGallery=nextMedia?[...nextMedia.querySelectorAll('[data-zoom-image]')].map(x=>x.dataset.zoomImage):[];
       // Reuse the decoded image elements across ordinary page re-renders.
       if(nextMedia&&nextId===priorItemId&&JSON.stringify(nextGallery)===JSON.stringify(priorGallery))nextMedia.replaceWith(priorOrderMedia);
     }
     syncModalScrollLock();bind();bindZoomViewer();positionWhatsapp();
+    const nextScroll=root.querySelector('.id-card-detail-page .id-card-entries-scroll');
+    if(nextScroll&&priorIdCardItem===nextScroll.closest('[data-order-details-item-id]')?.dataset.orderDetailsItemId){nextScroll.scrollLeft=priorLeft;
+      if(priorFocusId&&!state.authModal){const next=[...nextScroll.querySelectorAll('[data-id-card-entry]')].find(el=>el.dataset.idCardEntry===priorFocusId.row&&el.dataset.idCardField===priorFocusId.field);if(next&&next.type!=='file'){next.focus({preventScroll:true});if(priorFocusId.start!==null)try{next.setSelectionRange(priorFocusId.start,priorFocusId.end);}catch(_){}}}
+    }
   }
   function orderImageSource(src){
     const value=String(src||'').trim();if(!value)return'';
@@ -2087,6 +2151,7 @@
     root.querySelectorAll('[data-close-print-info]').forEach(button=>button.addEventListener('click',e=>{if(e.target!==button&&button.classList.contains('print-info-backdrop'))return;if(history.state?.oneLineModal==='print-info')history.back();else {state.printInfoId='';render();}}));
     bindUniformOptionButtons();
     bindIdCardPicker();
+    void bindPrivateIdCardPreviews();
     bindUniformActionDock();
     bindUniformQuantityControls();bindOrderDetailsSizeButtons();bindJerseyQtyControls();bindPrintableQtyControls();bindBulkRateCalculator();
     root.querySelectorAll('[data-product-color]').forEach(x=>x.addEventListener('click',()=>{state.color=x.dataset.productColor;state.previewImage='';state.bulkQty={};render();}));
@@ -2320,10 +2385,15 @@
   setInterval(()=>{if(state.screen==='customItem'&&!document.hidden)void refreshCustomerFabricPricing(state.customItemId,{silent:true});},60000);
   window.addEventListener('focus',()=>{if(state.screen==='customItem')void refreshCustomerFabricPricing(state.customItemId,{silent:true});});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.screen==='customItem')void refreshCustomerFabricPricing(state.customItemId,{silent:true});});
-  window.addEventListener('storage',e=>{state.products=S.getProducts();state.categories=S.getCategories();mergeCustomerCatalogue();state.customCatalogFabrics=S.getCustomCatalogFabrics?.()||[];state.customSportswearFabrics=S.getCustomSportswearFabrics?.()||[];state.customSportswearTypes=S.getCustomSportswearTypes?.()||[];state.customPrintTypes=S.getCustomPrintTypes?.()||[];state.settings=S.getSettings();state.cart.forEach(item=>{if(item.itemType==='custom_design'&&item.customDesign){item.price=S.customDesignPrice?.(item.customDesign,item.qty,state.settings)??item.price;item.total=Number(item.price||0)*Number(item.qty||0);}});if(e.key===(window.ONE_LINE_CONFIG?.CUSTOMER_SESSION_KEY||'one-line-customer-session-v1')){const sess=B?.customerSession?.();if(sess?.token){state.customer={...(state.customer||{}),...sess};state.accountLoaded=false;refreshCustomerAccount(true);}else{clearPrivateCatalogue();state.customer=null;state.cart=[];state.orders=[];state.enquiries=[];state.professionalFeed=[];state.professionalFeedLoaded=false;state.professionalNextPage=0;state.addresses=[];state.selectedAddressId='';state.accountLoaded=false;render();}}else render();});
+  window.addEventListener('storage',e=>{state.products=S.getProducts();state.categories=S.getCategories();mergeCustomerCatalogue();state.customCatalogFabrics=S.getCustomCatalogFabrics?.()||[];state.customSportswearFabrics=S.getCustomSportswearFabrics?.()||[];state.customSportswearTypes=S.getCustomSportswearTypes?.()||[];state.customPrintTypes=S.getCustomPrintTypes?.()||[];state.settings=S.getSettings();state.cart.forEach(item=>{if(item.itemType==='custom_design'&&item.customDesign){item.price=S.customDesignPrice?.(item.customDesign,item.qty,state.settings)??item.price;item.total=Number(item.price||0)*Number(item.qty||0);}});if(e.key===(window.ONE_LINE_CONFIG?.CUSTOMER_SESSION_KEY||'one-line-customer-session-v1')){const sess=B?.customerSession?.();if(sess?.token){if(state.customer?.customerId&&String(state.customer.customerId)!==String(sess.customerId||'')){idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};clearDirectCheckout();}state.customer={...(state.customer||{}),...sess};state.accountLoaded=false;refreshCustomerAccount(true);}else{idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};clearDirectCheckout();clearPrivateCatalogue();state.customer=null;state.cart=[];state.orders=[];state.enquiries=[];state.professionalFeed=[];state.professionalFeedLoaded=false;state.professionalNextPage=0;state.addresses=[];state.selectedAddressId='';state.accountLoaded=false;render();}}else if(!(state.screen==='customItem'&&root.querySelector('.id-card-detail-page')))render();});
   window.addEventListener('one-line-public-updated',()=>{
     const next=initialStamp();if(next===renderedStamp)return;
     renderedStamp=next;
+    if(state.screen==='customItem'&&root.querySelector('.id-card-detail-page')){
+      // Keep input focus, pending photos and horizontal scroll intact while cache
+      // refreshes in the background. Latest variant schema is checked before submission.
+      return;
+    }
     if(!['cart','checkout','orders','profile','profileDetails','addresses'].includes(state.screen))render();
   });
   // Refresh public rows without replacing the existing screen while requests run.
@@ -2354,7 +2424,7 @@
     resetZoomState();state.legal='';state.screen=next||'home';restoreRouteState(state.screen,e.state||{});state.menu=false;state.filterOpen=false;state.filterDraft=null;render();if(state.screen==='customItem')void refreshCustomerFabricPricing(state.customItemId,{silent:true});requestAnimationFrame(()=>window.scrollTo(0,Number(e.state?.scrollY||0)));
   });
   if(state.screen==='professional'&&professionalActive())void loadProfessionalFeed(true);
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=230').catch(()=>{});
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=231').catch(()=>{});
   // A deep JSON.stringify of 5,000+ items on every refresh blocks low-end phones.
   const initialStamp=()=>String(S.getCatalogueRevision?.()||0)+':'+String(S.getCustomCatalogCategories?.().length||0)+':'+String(S.getCustomCatalogFabrics?.().length||0)+':'+String(B?.publicRevision?.()||0);
   let renderedStamp=initialStamp();

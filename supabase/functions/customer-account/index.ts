@@ -84,6 +84,27 @@ Deno.serve(async(req)=>{
     if(!s)return json({error:'Session expired. Verify your number again.'},401)
     const db=admin(),customerId=String(s.customer_id)
 
+    // Store each photo privately instead of embedding all photos in the cart/order
+    // JSON. Individual requests stay small regardless of how many cards are entered.
+    if(action==='id_card_upload_photo'){
+      const value=String(body?.photo||'');
+      if(value.length>340000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(value))return json({error:'Choose a valid JPEG photo.'},400);
+      let bytes:Uint8Array;
+      try{bytes=Uint8Array.from(atob(value.slice('data:image/jpeg;base64,'.length)),c=>c.charCodeAt(0));}catch(_){return json({error:'Invalid photo.'},400);}
+      if(bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)return json({error:'Invalid JPEG photo.'},400);
+      const path=customerId+'/'+crypto.randomUUID()+'.jpg';
+      const upload=await db.storage.from('id-card-photos').upload(path,bytes,{contentType:'image/jpeg',cacheControl:'0',upsert:false});
+      if(upload.error)throw new Error('Could not upload ID card photo. Please retry.');
+      return json({ok:true,photoRef:'id-card-photo:'+path});
+    }
+    if(action==='id_card_photo_urls'){
+      const paths=[...new Set<string>((Array.isArray(body?.paths)?body.paths:[]).map((path:any)=>String(path)))];
+      if(paths.length>100||paths.some(path=>!path.startsWith(customerId+'/')||!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/i.test(path)))return json({error:'Invalid photo request.'},400);
+      if(!paths.length)return json({ok:true,urls:{}});
+      const signed=await db.storage.from('id-card-photos').createSignedUrls(paths,300);
+      if(signed.error)throw new Error('Could not load private ID card photos.');
+      return json({ok:true,urls:Object.fromEntries((signed.data||[]).filter((x:any)=>x.path&&x.signedUrl&&!x.error).map((x:any)=>[x.path,x.signedUrl]))});
+    }
     if(action==='update'){
       const patch={
         name:text(body?.profile?.name,120),

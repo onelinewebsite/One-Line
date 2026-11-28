@@ -42,11 +42,15 @@ function idCardSchema(raw:any){
     return{id,title,type,required:f.required===true,options};
   });
 }
-function idCardValue(field:any,raw:any,index:number){
+function idCardPhotoPath(value:any){const m=typeof value==='string'&&value.match(/^id-card-photo:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.jpg)$/i);return m?m[1]:'';}
+function idCardValue(field:any,raw:any,index:number,customerId=''){
   if(raw!==undefined&&raw!==null&&typeof raw!=='string')throw new Error('Invalid card field value.');
   const value=String(raw??'').trim(),error=(message:string)=>{throw new Error('Card '+(index+1)+': '+field.title+' '+message)};
   if(!value){if(field.required)error('is required.');return '';}
   if(field.type==='image'){
+    const path=idCardPhotoPath(value);
+    if(path){if(!customerId||!path.startsWith(customerId+'/'))error('does not belong to this account.');return value;}
+
     if(value.length>340000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(value))error('needs a valid JPEG photo.');
     let bytes:Uint8Array|undefined;try{bytes=decodeDataUrl(value)?.bytes}catch(_){error('contains an invalid photo.');}
     if(!bytes||bytes.length<4||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217)error('contains an invalid photo.');
@@ -59,7 +63,7 @@ function idCardValue(field:any,raw:any,index:number){
   if(field.type==='select'&&!field.options.includes(value))error('is not a valid choice.');
   return value;
 }
-function validateIdCardOrder(saved:any,category:any,item:any){
+function validateIdCardOrder(saved:any,category:any,item:any,customerId=''){
   const incoming=item.design||{},config=saved.fabric_options||{},cfg=uniformConfig(saved);
   if(incoming.kind!=='id_card_order')throw new Error('This ID Card form has changed. Remove the old item and add it again.');
   const variant=[...(cfg.top||[]),...(cfg.bottom||[])].find((v:any)=>v.enabled===true&&String(v.id)===String(incoming.variantId));
@@ -67,11 +71,11 @@ function validateIdCardOrder(saved:any,category:any,item:any){
   if(!(variant.sizes||[]).some((row:any)=>row.size==='ID Card'&&row.unlimited===true))throw new Error('This ID Card variant is not ready for ordering.');
   const overrides=config.id_card_variant_fields||{},fields=idCardSchema(Object.hasOwn(overrides,String(variant.id))?overrides[String(variant.id)]:config.id_card_fields);
   if(JSON.stringify(fields)!==JSON.stringify(idCardSchema(incoming.idCardFields)))throw new Error('The ID Card form has changed. Remove this item and enter the new details.');
-  const rows=incoming.idCardEntries;if(!Array.isArray(rows)||rows.length<1||rows.length>50||new TextEncoder().encode(JSON.stringify(rows)).byteLength>5500000)throw new Error('Submit between 1 and 50 cards, with a smaller batch if photos are large.');
+  const rows=incoming.idCardEntries;if(!Array.isArray(rows)||rows.length<1)throw new Error('Enter at least one ID card.');
   const allowed=new Set(fields.map((f:any)=>f.id));
   const entries=rows.map((row:any,i:number)=>{
     if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(k=>!allowed.has(k)))throw new Error('The entered card fields do not match the current form.');
-    return Object.fromEntries(fields.map((f:any)=>[f.id,idCardValue(f,row[f.id],i)]));
+    return Object.fromEntries(fields.map((f:any)=>[f.id,idCardValue(f,row[f.id],i,customerId)]));
   });
   const raw=variant.rate!==null&&variant.rate!==undefined&&variant.rate!==''?variant.rate:saved.rate,rate=raw!==null&&raw!==undefined&&raw!==''?Number(raw):NaN;
   if(!Number.isFinite(rate)||rate<0)throw new Error('This ID Card variant has no valid price.');
@@ -81,11 +85,18 @@ function validateIdCardOrder(saved:any,category:any,item:any){
   const design={kind:'id_card_order',categoryMode:'id_card',catalogueSection:'custom',categoryId:saved.category_id,categoryName:category.name,itemId:saved.id,itemTitle:saved.title,variantId:String(variant.id),variantName:String(variant.name||''),idCardFields:fields,idCardEntries:entries,unitRate:rate,totalPieces:qty,totalUnits:qty,totalAmount:total,cardImage,images,selectedItems:[{id:String(variant.id),name:String(variant.name||''),images,rate,sizeQuantities:{'ID Card':qty},sizeRates:{'ID Card':rate},sizeStocks:[{size:'ID Card',stock:0,unlimited:true,rate}],orderedQty:qty,lineTotal:total}],itemQuantities:{[String(variant.id)]:{'ID Card':qty}},sizeQuantities:{'ID Card':qty},validatedAt:new Date().toISOString()};
   return {...item,itemType:'uniform_order',name:saved.title||'ID Card',code:saved.display_id||item.code||'ID-CARD',qty,unitPrice:rate,lineTotal:total,design};
 }
-async function validateUniformOrder(db:any,item:any){
+async function verifyIdCardPhotos(db:any,design:any){
+  const fields=(design.idCardFields||[]).filter((f:any)=>f.type==='image'),paths=[...new Set<string>((design.idCardEntries||[]).flatMap((row:any)=>fields.map((f:any)=>idCardPhotoPath(row[f.id]))).filter(Boolean))];
+  for(let i=0;i<paths.length;i+=100){
+    const batch=paths.slice(i,i+100),q=await db.storage.from('id-card-photos').createSignedUrls(batch,60);
+    if(q.error||!Array.isArray(q.data)||q.data.length!==batch.length||q.data.some((x:any)=>x.error||!x.signedUrl))throw new Error('One or more ID card photos could not be verified. Please re-add the photos.');
+  }
+}
+async function validateUniformOrder(db:any,item:any,customerId=''){
   const design=structuredClone(item?.design||{}),itemId=String(design.itemId||'');if(!itemId)throw new Error('Uniform item is missing. Add it to cart again.');
   const q=await db.from('custom_catalog_items').select('*').eq('id',itemId).maybeSingle();if(q.error)throw q.error;if(!q.data||q.data.active===false)throw new Error('This uniform item is no longer available.');
   if(String(q.data.category_id||'').toLowerCase()===DISPLAY_ONLY_CATEGORY_ID)throw new Error('This item is for display only and cannot be ordered.');
-  const categoryResult=await db.from('custom_catalog_categories').select('name,catalogue_section').eq('id',q.data.category_id).single();if(categoryResult.error)throw categoryResult.error;if(isIdCardCategory(categoryResult.data))return validateIdCardOrder(q.data,categoryResult.data,item);if(design.kind==='id_card_order')throw new Error('This item is no longer an ID Card. Remove it and add it again.');design.catalogueSection=categoryResult.data?.catalogue_section==='ready'?'ready':'custom';
+  const categoryResult=await db.from('custom_catalog_categories').select('name,catalogue_section').eq('id',q.data.category_id).single();if(categoryResult.error)throw categoryResult.error;if(isIdCardCategory(categoryResult.data)){const checked=validateIdCardOrder(q.data,categoryResult.data,item,customerId);await verifyIdCardPhotos(db,checked.design);return checked;}if(design.kind==='id_card_order')throw new Error('This item is no longer an ID Card. Remove it and add it again.');design.catalogueSection=categoryResult.data?.catalogue_section==='ready'?'ready':'custom';
   const cfg=uniformConfig(q.data),available=[...(Array.isArray(cfg.top)?cfg.top:[]),...(Array.isArray(cfg.bottom)?cfg.bottom:[])].filter((v:any)=>v?.enabled===true&&(uniformVariantTotal(v)>0||(v.sizes||[]).some((r:any)=>r.unlimited))),availableMap=new Map(available.map((v:any)=>[String(v.id),v]));
   const requestedRaw=Array.isArray(design.selectedItems)?design.selectedItems:[],requestedIds:string[]=[...new Set<string>(requestedRaw.map((v:any)=>String(v?.id||'')).filter(Boolean))],selected=requestedIds.map((id:string)=>availableMap.get(id)).filter(Boolean) as any[];
   if(!selected.length||selected.length!==requestedIds.length)throw new Error('One of the selected uniform items is no longer available.');
@@ -325,7 +336,7 @@ Deno.serve(async(req)=>{
     const checked=[] as any[];
     for(let start=0;start<items.length;start+=6){
       const batch=items.slice(start,start+6);
-      const resolved=await Promise.all(batch.map((item:any)=>item?.itemType==='uniform_order'?validateUniformOrder(db,item):item?.itemType==='printable_order'?validatePrintableOrder(db,item):item?.itemType==='jersey_order'?validateJerseyOrder(db,item):Promise.resolve(item)));
+      const resolved=await Promise.all(batch.map((item:any)=>item?.itemType==='uniform_order'?validateUniformOrder(db,item,String(s.customer_id)):item?.itemType==='printable_order'?validatePrintableOrder(db,item):item?.itemType==='jersey_order'?validateJerseyOrder(db,item):Promise.resolve(item)));
       checked.push(...resolved);
     }
     items=checked;

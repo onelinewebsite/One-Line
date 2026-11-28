@@ -13,7 +13,7 @@
     localStorage.removeItem('custom-store-cart-v3');
     localStorage.removeItem('custom-store-orders-v3');
   }catch(_){}
-  function local(key,value){const writing=arguments.length===2;try{if(writing){localStorage.setItem(key,JSON.stringify(value));window.dispatchEvent(new CustomEvent('one-line-change',{detail:{key}}));return value;}return JSON.parse(localStorage.getItem(key)||'null');}catch(_){return writing?value:null;}}
+  function local(key,value){const writing=arguments.length===2;try{if(writing){const serialized=JSON.stringify(value);if(localStorage.getItem(key)===serialized)return value;localStorage.setItem(key,serialized);window.dispatchEvent(new CustomEvent('one-line-change',{detail:{key}}));return value;}return JSON.parse(localStorage.getItem(key)||'null');}catch(_){return writing?value:null;}}
   const configured=()=>!!(C.SUPABASE_URL&&C.SUPABASE_PUBLISHABLE_KEY&&window.supabase?.createClient);
   const supa=()=>{if(!configured())return null;if(!client)client=window.supabase.createClient(C.SUPABASE_URL,C.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});return client;};
   const cleanPhone=v=>{let n=String(v||'').replace(/\D/g,'');if(n.length===10)n='91'+n;return n;};
@@ -285,6 +285,17 @@
     return data;
   }
   async function customerTeamEnquiry(payload){const s=session();if(!s?.token)throw new Error('Please verify your phone number first.');return invoke('customer-event',{token:s.token,event_type:'team_design_enquiry',payload:payload||{}},false);}
+  async function uploadIdCardPhoto(photo){
+    const s=session();if(!s?.token)throw new Error('Sign in to upload ID card photos.');
+    const result=await invoke('customer-account',{token:s.token,action:'id_card_upload_photo',photo},false);
+    if(!S.idCardPhotoRef(result?.photoRef))throw new Error('Private ID card photo uploads are not available. Contact support.');
+    return result.photoRef;
+  }
+  async function customerIdCardPhotoUrls(paths){
+    const s=session();if(!s?.token)return {};
+    const result=await invoke('customer-account',{token:s.token,action:'id_card_photo_urls',paths},false);
+    return result?.urls||{};
+  }
   async function customerAccount(){const s=session();if(!s?.token)return null;return invoke('customer-account',{token:s.token,action:'get'},false);}
   async function customerAddress(action,address,id){const s=session();if(!s?.token)throw new Error('Sign in to manage addresses.');return invoke('customer-account',{token:s.token,action,address:address||{},id:id||''},false);}
   async function updateProfessionalPreferences(enabled,categoryId){
@@ -380,5 +391,5 @@
     await hydrate({force:true});return data;
   }
   async function deleteProduct(id){const sb=supa();const {error}=await sb.from('products').delete().eq('id',id);if(error)throw error;await hydrate({force:true});}
-  window.OneLineBackend={publicRevision:()=>publicRevision,portalProducts:()=>portalProducts,configured,supa,ready,hydrate,patchCatalogue,requestOtp,retryOtp,verifyOtp,customerSession:session,setCustomerSession:setSession,clearCustomerSession:clearSession,customerEvent,customerEnquiry,customerTeamEnquiry,customerAccount,customerSync,customerAddress,customerAssignedCatalogue,customerLoginWithId,adminCreateCustomerLogin,adminListCustomerLogins,adminListCategoryAccess,adminSaveCategoryAccess,adminRevokeCustomerLogin,updateCustomerProfile,updateProfessionalPreferences,professionalOrdersPage,mutateCustomerCart,placeOrder,validateRedeem,staffSignIn,staffProfile,staffSignOut,adminCreateAccount,adminUpdateAccount,adminFeed,listProfiles,uploadImage,deleteImage,deleteImages,upsertCategory,upsertProduct,deleteProduct,cleanPhone};
+  window.OneLineBackend={uploadIdCardPhoto,customerIdCardPhotoUrls,publicRevision:()=>publicRevision,portalProducts:()=>portalProducts,configured,supa,ready,hydrate,patchCatalogue,requestOtp,retryOtp,verifyOtp,customerSession:session,setCustomerSession:setSession,clearCustomerSession:clearSession,customerEvent,customerEnquiry,customerTeamEnquiry,customerAccount,customerSync,customerAddress,customerAssignedCatalogue,customerLoginWithId,adminCreateCustomerLogin,adminListCustomerLogins,adminListCategoryAccess,adminSaveCategoryAccess,adminRevokeCustomerLogin,updateCustomerProfile,updateProfessionalPreferences,professionalOrdersPage,mutateCustomerCart,placeOrder,validateRedeem,staffSignIn,staffProfile,staffSignOut,adminCreateAccount,adminUpdateAccount,adminFeed,listProfiles,uploadImage,deleteImage,deleteImages,upsertCategory,upsertProduct,deleteProduct,cleanPhone};
 })();
