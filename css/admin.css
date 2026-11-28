@@ -2094,3 +2094,31 @@ html,body{background:#f6f2f7;color:#241c27}
 .bulk-variant-card .reorderable-image-chip>button[data-bulk-image-remove]{position:absolute!important;right:4px!important;top:4px!important;display:grid!important;place-items:center!important;width:23px!important;height:23px!important;border-radius:7px!important;background:#9e2349!important;color:white!important;padding:0!important;line-height:1!important;z-index:4}
 .bulk-variant-card.empty{opacity:.72}
 @media(max-width:640px){.bulk-variant-card .bulk-variant-tier-row{grid-template-columns:repeat(2,minmax(0,1fr)) 32px}.bulk-variant-card .bulk-variant-tier-row label:nth-child(3){grid-column:1/3}.bulk-variant-card .bulk-variant-tier-row button{grid-column:3}}
+
+/* ID Card: reusable customer form schema and per-variant overrides */
+.id-card-shared-template{padding:18px;border:1px solid #dfd5e6;border-radius:12px;margin:24px 0;background:#faf7fc}
+.id-card-shared-template h3{font-size:16px;margin:0 0 6px}
+.id-card-shared-template>p{font-size:13px;color:#716477;margin:0 0 14px;line-height:1.5}
+.id-card-admin-fields{margin-top:16px;padding:12px;border:1px solid #e2d9e8;border-radius:10px;display:grid;gap:12px}
+.id-card-shared-template .id-card-admin-fields{margin:0;background:white}
+.id-card-admin-fields small{color:#74667a}
+.id-card-inherit,.id-card-required{display:flex!important;align-items:center;gap:8px;flex-direction:row!important;font-size:13px}
+.id-card-inherit input,.id-card-required input{width:auto!important;min-height:0!important;accent-color:#74177a}
+.id-card-field-list{display:grid;gap:10px}
+.id-card-admin-field{display:grid;grid-template-columns:minmax(130px,1.5fr) minmax(110px,1fr) auto auto;gap:8px;align-items:end;border-bottom:1px solid #eee6f0;padding-bottom:12px}
+.id-card-admin-field>label{display:grid;gap:5px;font-size:12px;font-weight:600;min-width:0}
+.id-card-admin-field input:not([type=checkbox]),.id-card-admin-field select,.id-card-admin-field textarea{width:100%;min-width:0}
+.id-card-required{padding-bottom:12px;white-space:nowrap}
+.id-card-field-actions{display:flex;gap:4px;align-items:center}
+.id-card-field-actions button{border:1px solid #e2d7e7;border-radius:7px;background:white;color:#681872;min-width:32px;height:38px;padding:4px;cursor:pointer}
+.id-card-field-actions button:disabled{opacity:.4;cursor:default}
+.id-card-field-actions button[data-id-card-field-action="remove"]{color:#ad203c}
+.id-card-options{grid-column:1/-1}
+.id-card-options[hidden]{display:none!important}
+.id-card-order-table{overflow-x:auto;margin-top:14px}
+.id-card-order-table table{border-collapse:collapse;width:100%;font-size:13px}
+.id-card-order-table th,.id-card-order-table td{border:1px solid #e6dce9;padding:10px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;min-width:90px}
+.id-card-order-table th{background:#f6f1f8;text-align:left}
+.id-card-order-table td img{display:block;width:90px;height:110px;object-fit:contain;margin-bottom:6px;border-radius:6px}
+.id-card-order-table td a{display:block;color:#681872;font-size:12px}
+@media(max-width:850px){.id-card-admin-field{grid-template-columns:1fr 1fr}.id-card-required{padding:0}.id-card-field-actions{justify-content:flex-end}}
