@@ -52,7 +52,7 @@
     try{logo=await image('one-line-logo.webp');}catch(_){throw new Error('One-Line logo could not load. Please retry.');}
     // Include the selected variant photo first, then the regular item photo.
     const sources=[...new Set((data.images||[]).filter(Boolean))];
-    const selectedSources=[...new Set((data.variants||[]).map(v=>v.image_url).filter(Boolean))];
+    const selectedSources=[...new Set((data.variants||[]).flatMap(v=>v.images||[v.image_url]).filter(Boolean))];
     let primary=null,primarySource='';
     for(const source of sources){
       try{primary=await catalogueImage(source);primarySource=source;break;}catch(_){}
@@ -134,10 +134,18 @@
     // Reduce large amounts if necessary, avoiding overlapping columns.
     const size=fit(money(data.total),40,CONTENT_W*.29);
     text(money(data.total),R-28,top+76,size,true,purple,'right');
-    rect(M+28,top+100,CONTENT_W-56,2,rule);text('Applicable bulk slab: '+data.tier+' pieces',M+28,top+141,26,true);
+    rect(M+28,top+100,CONTENT_W-56,2,rule);text(data.flat?'Fixed variant rate · Any quantity':'Applicable bulk slab: '+data.tier+' pieces',M+28,top+141,26,true);
     y+=198;
+    // Place the main photo and up to two additional variant views side-by-side.
+    // Keep the price and product details on one page for ordinary quotations.
+    const displayedSources=new Set(primarySource?[primarySource]:[]);
     if(primary){
-      ensure(328);rect(M,y,CONTENT_W,308,'#faf9fa');contain(ctx,primary,M+12,y+12,CONTENT_W-24,284);y+=325;
+      const shown=[{src:primarySource,img:primary},...extraPhotos.filter(Boolean).slice(0,2)];
+      shown.forEach(p=>displayedSources.add(p.src));
+      ensure(328);
+      const gap=12,cell=(CONTENT_W-gap*(shown.length-1))/shown.length;
+      shown.forEach((photo,index)=>{const x=M+index*(cell+gap);rect(x,y,cell,308,'#faf9fa');contain(ctx,photo.img,x+12,y+12,cell-24,284);});
+      y+=325;
     }else paragraph('No product image has been uploaded.',22,false,muted);
     if(data.description){heading('Item description');paragraph(data.description);}
     if(data.highlights?.length){heading('Item details');for(const detail of data.highlights)pair(detail.name,detail.value);}
@@ -146,9 +154,14 @@
       for(const v of data.variants){
         pair(v.title,v.value);
         if(v.description)paragraph(v.description,23,false,muted);
-        const photo=extraPhotos.find(p=>p?.src===v.image_url);
-        if(photo){ensure(230);rect(M,y,220,210,'#faf9fa');contain(ctx,photo.img,M+8,y+8,204,194);y+=225;}
-        else if(v.image_url&&v.image_url!==primarySource)paragraph('Variant photo unavailable.',20,false,muted);
+        if(v.mrp!==null&&v.mrp!==undefined)pair('MRP per piece',money(v.mrp));
+        for(const h of v.highlights||[])pair(h.name,h.value);
+        for(const src of (v.images||[v.image_url]).filter(Boolean)){
+          if(displayedSources.has(src))continue;
+          const photo=extraPhotos.find(p=>p?.src===src);
+          if(photo){ensure(230);rect(M,y,220,210,'#faf9fa');contain(ctx,photo.img,M+8,y+8,204,194);y+=225;}
+          else paragraph('Variant photo unavailable.',20,false,muted);
+        }
       }
     }
     if(data.tiers?.length){
@@ -158,7 +171,7 @@
         ensure(49);
         const current=tier.range===data.tier;
         if(current)rect(M,y,CONTENT_W,44,pale);
-        text(tier.range+' pieces',M+18,y+31,24,current,current?purple:ink);
+        text(tier.flat?'Any quantity':tier.range+' pieces',M+18,y+31,24,current,current?purple:ink);
         text(money(tier.rate),R-18,y+31,24,current,current?purple:ink,'right');y+=45;
       }
     }

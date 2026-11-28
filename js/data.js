@@ -200,5 +200,24 @@
     return '<div class="real-garment-preview preview-'+surface+' '+esc(className||'')+'"><div class="garment-depth"></div><img class="garment-photo '+(sleeve?'sleeve-preview ':'')+(surface==='rightSleeve'?'show-rightSleeve':'')+'" src="'+esc(garment)+'" alt="" style="transform:'+mirror+'"><span class="garment-tint '+(sleeve?'sleeve-preview ':'')+(surface==='rightSleeve'?'show-rightSleeve':'')+'" style="background:'+esc(palette[design.garmentColor]||design.garmentColor||palette.Navy)+';mask-image:url('+esc(garment)+');-webkit-mask-image:url('+esc(garment)+');transform:'+mirror+'"></span><div class="garment-print-zone '+zone+'">'+content+'</div></div>';
   }
 
-  window.OneLineStore={cdnImageUrl,setCatalogueCache,getCatalogueRevision:()=>catalogueRevision,palette,onlineImages,seedCategories,seedProducts,seedOrders,deliveryDefaults,printDefaults,designerPricingDefaults,icon,money,esc,load,save,getProducts,getOrders,getCart,getCategories,getCustomCatalogCategories,getCustomCatalogItems,getCustomCatalogFabrics,getCustomSportswearFabrics,getCustomSportswearTypes,getCustomPrintTypes,getDelivery,getPrints,getSettings,customDesignPrice,isDarkColor,productOptions,productImageForColor,surfaceDesign,designedSurfaces,designPreview};
+  // Bulk quote options are independent, ordered variants (not option groups).
+  // Read v228 groups without deleting their values, descriptions, or images.
+  function bulkVariants(item){
+    const stored=item?.fabric_options?.bulk_variants,raw=Array.isArray(stored)?stored:[];
+    const out=[];
+    raw.forEach((entry,i)=>{
+      if(Array.isArray(entry?.values)){
+        entry.values.forEach((v,j)=>{
+          const value=String(v?.value||'').trim();
+          if(!value)return;
+          out.push({id:'legacy-'+i+'-'+j,name:raw.length>1&&entry.title?String(entry.title).trim()+': '+value:value,enabled:true,mrp:null,rate:null,description:String(v?.description||'').trim(),images:v?.image_url?[String(v.image_url)]:[],highlights:[],bulk_rate_tiers:[]});
+        });
+      }else if(entry&&typeof entry==='object'){
+        out.push({id:String(entry.id||'bulk-'+i),name:String(entry.name||'').trim(),enabled:entry.enabled!==false,mrp:entry.mrp??null,rate:entry.rate??null,description:String(entry.description||'').trim(),images:Array.isArray(entry.images)?entry.images.filter(Boolean).map(String):[],highlights:Array.isArray(entry.highlights)?entry.highlights.map(h=>({name:String(h?.name||''),value:String(h?.value||'')})):[],bulk_rate_tiers:Array.isArray(entry.bulk_rate_tiers)?entry.bulk_rate_tiers.map(t=>({...t})):[]});
+      }
+    });
+    return out;
+  }
+
+  window.OneLineStore={bulkVariants,cdnImageUrl,setCatalogueCache,getCatalogueRevision:()=>catalogueRevision,palette,onlineImages,seedCategories,seedProducts,seedOrders,deliveryDefaults,printDefaults,designerPricingDefaults,icon,money,esc,load,save,getProducts,getOrders,getCart,getCategories,getCustomCatalogCategories,getCustomCatalogItems,getCustomCatalogFabrics,getCustomSportswearFabrics,getCustomSportswearTypes,getCustomPrintTypes,getDelivery,getPrints,getSettings,customDesignPrice,isDarkColor,productOptions,productImageForColor,surfaceDesign,designedSurfaces,designPreview};
 })();

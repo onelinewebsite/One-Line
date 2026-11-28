@@ -99,7 +99,7 @@ async function validateJerseyOrder(db:any,item:any){
   if(restricted){if(!Array.isArray(opts.types)||!opts.types.map(String).includes(String(type.id))||!Array.isArray(opts.fabrics?.[String(fabric.id)])||!opts.fabrics[String(fabric.id)].includes(quality))throw new Error('Jersey fabric or style is no longer offered.');}
   const raw=fabric[quality.toLowerCase()+'_rate'];
   if(raw===null||raw===undefined||raw==='')throw new Error('Selected Jersey quality is unavailable.');
-  const base=Math.max(0,Number(raw)+Number(type.price_adjustment||0));
+  const base=Math.max(0,(type.is_base?Number(type.price_adjustment||0):Number(raw)+Number(type.price_adjustment||0)));
   if(!Number.isFinite(base))throw new Error('Invalid Jersey price.');
   const savedSizes=Array.isArray(opts.sportswear_sizes)?opts.sportswear_sizes:['XS','S','M','L','XL','XXL'].map(size=>({size}));
   const sizeMap=new Map(savedSizes.map((r:any)=>[String(typeof r==='string'?r:r?.size||'').trim(),r]));

@@ -72,7 +72,7 @@ async function authoritativeCatalogPayload(db:any,payload:any){
     const rateColumn=quality.toLowerCase()+'_rate'
     const fabricBase=fabric[rateColumn]
     if(fabricBase===null||fabricBase===undefined||fabricBase===''||!Number.isFinite(Number(fabricBase)))throw new Error('Selected quality has no current price.')
-    const baseRate=Math.max(0,num(fabricBase)+num(type.price_adjustment))
+    const baseRate=Math.max(0,(type.is_base?num(type.price_adjustment):num(fabricBase)+num(type.price_adjustment)))
     const savedRows=Array.isArray(opts.sportswear_sizes)?opts.sportswear_sizes:['XS','S','M','L','XL','XXL'].map(size=>({size}))
     const sizeMap=new Map<string,any>()
     for(const row of savedRows){const size=trim(typeof row==='string'?row:row?.size,32);if(size)sizeMap.set(size,row)}
