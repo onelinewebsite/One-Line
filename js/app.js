@@ -1161,14 +1161,22 @@
     const type=f.type==='number'?'text':f.type;
     return '<input type="'+type+'" '+(f.type==='number'?'inputmode="decimal" ':'')+'maxlength="200" '+attr+' value="'+S.esc(value)+'">';
   }
+  // Explicit column sizing prevents a percentage-width input from inflating
+  // the table's intrinsic width. Extra fields scroll inside the form only.
+  function idCardTableLayout(fields){
+    const widths=fields.map(f=>f.type==='image'?126:f.type==='textarea'?184:f.type==='email'?172:f.type==='date'?148:f.type==='select'?150:148);
+    const minWidth=84+widths.reduce((sum,width)=>sum+width,0);
+    const columns='<colgroup><col class="id-card-index-col">'+widths.map(width=>fields.length===1?'<col>':'<col style="width:'+width+'px">').join('')+'<col class="id-card-remove-col"></colgroup>';
+    return {minWidth,columns};
+  }
   function idCardEntryRow(fields,row,i,count){
     return '<tr><th scope="row">'+(i+1)+'</th>'+fields.map(f=>'<td>'+idCardInput(f,row,i)+'</td>').join('')+'<td><button type="button" class="id-card-remove-row" data-id-card-remove="'+i+'" aria-label="Remove card '+(i+1)+'" '+(count===1?'disabled':'')+'>×</button></td></tr>';
   }
   function idCardTotalHtml(count,rate){return '<span>'+count+' card'+(count===1?'':'s')+' × '+S.money(rate)+'</span><b>'+S.money(count*rate)+'</b>';}
   function idCardPicker(item){
     const draft=idCardDraftFor(item),variants=uniformGarments(item),active=variants.find(v=>String(v.id)===String(draft.variantId)),fields=active?S.idCardVariantFields(item,active.id).filter(f=>f.title):[],rate=active?S.idCardRate(item,active):null;
-    draft.schema=JSON.stringify(fields);
-    return '<section class="kids-uniform-picker id-card-picker"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><span>Choose ID card variant</span><div>'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(String(active?.id)===String(v.id)?'active':'')+'" aria-pressed="'+(String(active?.id)===String(v.id))+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!active?'<p>No variants are available right now.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':'<div class="id-card-form"><h3>Enter ID card details</h3><div class="id-card-entries-scroll" tabindex="0" aria-label="ID card details, scroll horizontally for more fields"><table class="id-card-entries"><thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</th>').join('')+'<th aria-label="Remove card"></th></tr></thead><tbody>'+draft.rows.map((row,i)=>idCardEntryRow(fields,row,i,draft.rows.length)).join('')+'</tbody></table></div><div class="id-card-form-footer"><button type="button" class="id-card-add-row" data-id-card-add-row>+ Add another card</button><div class="kids-uniform-order-total" data-id-card-total>'+idCardTotalHtml(draft.rows.length,rate)+'</div></div></div>'))+'</section>';
+    draft.schema=JSON.stringify(fields);const tableLayout=idCardTableLayout(fields);
+    return '<section class="kids-uniform-picker id-card-picker" data-id-card-field-count="'+fields.length+'"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><span>Choose ID card variant</span><div>'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(String(active?.id)===String(v.id)?'active':'')+'" aria-pressed="'+(String(active?.id)===String(v.id))+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!active?'<p>No variants are available right now.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':'<div class="id-card-form"><h3>Enter ID card details</h3><div class="id-card-entries-scroll" tabindex="0" aria-label="ID card details, scroll horizontally for more fields"><table class="id-card-entries" style="--id-card-table-min:'+tableLayout.minWidth+'px">'+tableLayout.columns+'<thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</th>').join('')+'<th aria-label="Remove card"></th></tr></thead><tbody>'+draft.rows.map((row,i)=>idCardEntryRow(fields,row,i,draft.rows.length)).join('')+'</tbody></table></div><div class="id-card-form-footer"><button type="button" class="id-card-add-row" data-id-card-add-row>+ Add another card</button><div class="kids-uniform-order-total" data-id-card-total>'+idCardTotalHtml(draft.rows.length,rate)+'</div></div></div>'))+'</section>';
   }
   async function idCardReadPhoto(file){
     if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12000000)throw new Error('Choose a JPG, PNG or WebP image up to 12 MB.');
@@ -2424,7 +2432,7 @@
     resetZoomState();state.legal='';state.screen=next||'home';restoreRouteState(state.screen,e.state||{});state.menu=false;state.filterOpen=false;state.filterDraft=null;render();if(state.screen==='customItem')void refreshCustomerFabricPricing(state.customItemId,{silent:true});requestAnimationFrame(()=>window.scrollTo(0,Number(e.state?.scrollY||0)));
   });
   if(state.screen==='professional'&&professionalActive())void loadProfessionalFeed(true);
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=231').catch(()=>{});
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=232').catch(()=>{});
   // A deep JSON.stringify of 5,000+ items on every refresh blocks low-end phones.
   const initialStamp=()=>String(S.getCatalogueRevision?.()||0)+':'+String(S.getCustomCatalogCategories?.().length||0)+':'+String(S.getCustomCatalogFabrics?.().length||0)+':'+String(B?.publicRevision?.()||0);
   let renderedStamp=initialStamp();

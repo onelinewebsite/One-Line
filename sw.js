@@ -1,4 +1,4 @@
-const CACHE='one-line-catalogue-v231';
+const CACHE='one-line-catalogue-v232';
 const CORE=[
   './index.html','./print-guide.html','./404.html','./admin.html','./staff.html','./management.html',
   './css/site.css','./css/admin.css',
@@ -7,9 +7,9 @@ const CORE=[
   './assets/product-placeholder.svg','./assets/category-placeholder.svg','./assets/contact-support.webp','./assets/bulk-enquiry-discount.png'
 ];
 const VERSIONED=['./css/admin.css?v=230',
-  './css/site.css?v=231',
+  './css/site.css?v=232',
   './js/admin.js?v=231',
-  './js/app.js?v=231',
+  './js/app.js?v=232',
   './js/backend.js?v=231',
   './js/bulk-quotation-pdf.js?v=229',
   './js/config.js?v=136',
