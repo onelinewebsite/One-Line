@@ -1198,6 +1198,7 @@
   function scrollToUniformChoices(){requestAnimationFrame(()=>root.querySelector('[data-uniform-change-section]')?.scrollIntoView({behavior:'smooth',block:'start'}));}
   // No fixed card-count limit. Photos are uploaded separately at submission.
   let idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};
+  const idCardPhotoLoads=new WeakMap(); // Per-row photo generation; stale decodes never overwrite a newer photo.
   function idCardDraftFor(item){
     if(String(idCardDraft.itemId)!==String(item.id)){idCardDraft={itemId:String(item.id),variantId:'',rows:[{}],pending:0};}
     const variants=uniformGarments(item);
@@ -1205,8 +1206,14 @@
     return idCardDraft;
   }
   function idCardInput(f,row,index){
-    const value=String(row[f.id]??''),attr=' data-id-card-entry="'+index+'" data-id-card-field="'+S.esc(f.id)+'" aria-label="'+S.esc(f.title)+' for card '+(index+1)+'" '+(f.required?'required ':'');
-    if(f.type==='image')return '<div class="id-card-photo-control">'+(S.idCardPhoto(value)?'<img src="'+S.esc(value)+'" alt="'+S.esc(f.title)+'"><button type="button" data-id-card-clear-photo="'+index+'" data-id-card-field="'+S.esc(f.id)+'">Remove photo</button>':'')+'<label class="id-card-upload"><input type="file" accept="image/jpeg,image/png,image/webp" '+attr.replace('required ','')+'><span>'+(value?'Change photo':'Choose photo')+'</span></label></div>';
+    const value=String(row[f.id]??''),attr=' data-id-card-entry="'+index+'" data-id-card-field="'+S.esc(f.id)+'" aria-label="'+S.esc(f.title)+' for card '+(index+1)+'" '+(f.required&&f.type!=='image'?'required ':'');
+    if(f.type==='image'){
+      const hasPhoto=S.idCardPhoto(value);
+      return '<div class="id-card-photo-control'+(hasPhoto?' has-photo':'')+'" data-id-card-photo-field>'+
+        (hasPhoto?'<div class="id-card-photo-preview"><img src="'+S.esc(value)+'" alt="Uploaded '+S.esc(f.title)+' for card '+(index+1)+'" decoding="async"></div>':'')+
+        '<div class="id-card-photo-actions"><label class="id-card-upload"><input type="file" accept="image/jpeg,image/png,image/webp" '+attr+'><span>'+(hasPhoto?'Change photo':'Choose photo')+'</span></label>'+
+        (hasPhoto?'<button type="button" data-id-card-clear-photo="'+index+'" data-id-card-field="'+S.esc(f.id)+'" aria-label="Remove '+S.esc(f.title)+' from card '+(index+1)+'">Remove photo</button>':'')+'</div></div>';
+    }
     if(f.type==='textarea')return '<textarea rows="2" cols="12" maxlength="1000" '+attr+'>'+S.esc(value)+'</textarea>';
     if(f.type==='select')return '<select '+attr+'><option value="">Select</option>'+f.options.map(o=>'<option value="'+S.esc(o)+'" '+(value===o?'selected':'')+'>'+S.esc(o)+'</option>').join('')+'</select>';
     const type=f.type==='number'?'text':f.type;
@@ -1215,25 +1222,25 @@
   // Explicit column sizing prevents a percentage-width input from inflating
   // the table's intrinsic width. Extra fields scroll inside the form only.
   function idCardTableLayout(fields){
-    const widths=fields.map(f=>f.type==='image'?140:f.type==='textarea'?196:f.type==='email'?190:f.type==='date'?160:f.type==='select'?168:168);
+    const widths=fields.map(f=>f.type==='image'?184:f.type==='textarea'?196:f.type==='email'?190:f.type==='date'?160:f.type==='select'?168:168);
     const minWidth=84+widths.reduce((sum,width)=>sum+width,0);
     const columns='<colgroup><col class="id-card-index-col">'+widths.map(width=>fields.length===1?'<col>':'<col style="width:'+width+'px">').join('')+'<col class="id-card-remove-col"></colgroup>';
     return {minWidth,columns,wide:fields.length>=3};
   }
   function idCardEntryRow(fields,row,i,count){
-    return '<tr><th scope="row">'+(i+1)+'</th>'+fields.map(f=>'<td>'+idCardInput(f,row,i)+'</td>').join('')+'<td><button type="button" class="id-card-remove-row" data-id-card-remove="'+i+'" aria-label="Remove card '+(i+1)+'" '+(count===1?'disabled':'')+'>×</button></td></tr>';
+    return '<tr class="id-card-entry-row"><th class="id-card-row-number" scope="row"><span class="id-card-mobile-card-prefix">Card </span>'+(i+1)+'</th>'+fields.map(f=>'<td class="id-card-entry-field'+(f.type==='image'?' id-card-entry-image':'')+'"><span class="id-card-mobile-field-label" aria-hidden="true">'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</span>'+idCardInput(f,row,i)+'</td>').join('')+'<td class="id-card-row-remove-cell"><button type="button" class="id-card-remove-row" data-id-card-remove="'+i+'" aria-label="Remove card '+(i+1)+'" '+(count===1?'disabled':'')+'>×</button></td></tr>';
   }
   function idCardTotalHtml(count,rate){return '<span>'+count+' card'+(count===1?'':'s')+' × '+S.money(rate)+'</span><b>'+S.money(count*rate)+'</b>';}
   function idCardPicker(item){
     const draft=idCardDraftFor(item),variants=uniformGarments(item),active=variants.find(v=>String(v.id)===String(draft.variantId)),fields=active?S.idCardVariantFields(item,active.id).filter(f=>f.title):[],rate=active?S.idCardRate(item,active):null;
     draft.schema=JSON.stringify(fields);const tableLayout=idCardTableLayout(fields);
-    return '<section class="kids-uniform-picker id-card-picker" data-id-card-field-count="'+fields.length+'" data-id-card-wide="'+(!!active&&rate!==null&&tableLayout.wide)+'"><div class="id-card-variant-summary"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><div role="group" aria-label="ID card variants">'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(String(active?.id)===String(v.id)?'active':'')+'" aria-pressed="'+(String(active?.id)===String(v.id))+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!active?'<p>No variants are available right now.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':''))+'</div>'+(active&&fields.length&&rate!==null?'<div class="id-card-form"><h3>Enter ID card details</h3><div class="id-card-entries-scroll" tabindex="0" aria-label="ID card details, scroll horizontally for more fields"><table class="id-card-entries" style="--id-card-table-min:'+tableLayout.minWidth+'px">'+tableLayout.columns+'<thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</th>').join('')+'<th aria-label="Remove card"></th></tr></thead><tbody>'+draft.rows.map((row,i)=>idCardEntryRow(fields,row,i,draft.rows.length)).join('')+'</tbody></table></div><div class="id-card-form-footer"><button type="button" class="id-card-add-row" data-id-card-add-row>+ Add another card</button><div class="kids-uniform-order-total" data-id-card-total>'+idCardTotalHtml(draft.rows.length,rate)+'</div></div></div>':'')+'</section>';
+    return '<section class="kids-uniform-picker id-card-picker" data-id-card-field-count="'+fields.length+'" data-id-card-wide="'+(!!active&&rate!==null&&tableLayout.wide)+'"><div class="id-card-variant-summary"><div class="kids-uniform-option-part uniform-multi-options" data-uniform-change-section><div role="group" aria-label="ID card variants">'+variants.map(v=>{const price=S.idCardRate(item,v);return '<button type="button" data-id-card-variant="'+S.esc(v.id)+'" class="kids-uniform-option-button '+(String(active?.id)===String(v.id)?'active':'')+'" aria-pressed="'+(String(active?.id)===String(v.id))+'"><b>'+S.esc(v.name)+'</b><small>'+(price===null?'Rate not set':S.money(price)+' / card')+'</small></button>';}).join('')+'</div></div>'+(!active?'<p>No variants are available right now.</p>':variantHighlightsHtml(active)+(!fields.length||rate===null?'<p class="id-card-hint">This variant is not ready for online orders. Please contact us.</p>':''))+'</div>'+(active&&fields.length&&rate!==null?'<div class="id-card-form"><h3>Enter ID card details</h3><div class="id-card-entries-scroll" tabindex="0" aria-label="ID card details"><table class="id-card-entries" style="--id-card-table-min:'+tableLayout.minWidth+'px">'+tableLayout.columns+'<thead><tr><th>Card</th>'+fields.map(f=>'<th>'+S.esc(f.title)+(f.required?' <span class="id-card-required-mark">*</span>':'')+'</th>').join('')+'<th aria-label="Remove card"></th></tr></thead><tbody>'+draft.rows.map((row,i)=>idCardEntryRow(fields,row,i,draft.rows.length)).join('')+'</tbody></table></div><div class="id-card-form-footer"><button type="button" class="id-card-add-row" data-id-card-add-row>+ Add another card</button><div class="kids-uniform-order-total" data-id-card-total>'+idCardTotalHtml(draft.rows.length,rate)+'</div></div></div>':'')+'</section>';
   }
   async function idCardReadPhoto(file){
     if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12000000)throw new Error('Choose a JPG, PNG or WebP image up to 12 MB.');
     const url=URL.createObjectURL(file);
     try{
-      const image=new Image();image.src=url;await image.decode();
+      const image=new Image();await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('This image could not be opened.'));image.src=url;});
       if(!image.naturalWidth||!image.naturalHeight)throw new Error('This image could not be opened.');
       const canvas=document.createElement('canvas');let scale=Math.min(1,1400/Math.max(image.naturalWidth,image.naturalHeight)),data='';
       for(let attempt=0;attempt<5;attempt++){
@@ -1253,12 +1260,17 @@
     picker.addEventListener('change',async e=>{
       const el=e.target.closest('[data-id-card-entry]');if(!el)return;if(el.type!=='file'){inputValue(e);return;}
       const row=draft.rows[Number(el.dataset.idCardEntry)],field=el.dataset.idCardField,file=el.files?.[0];if(!row||!file)return;
-      draft.pending++;el.disabled=true;
-      try{const image=await idCardReadPhoto(file);if(idCardDraft!==draft||!draft.rows.includes(row))return;row[field]=image;
+      // Keep the previous preview visible until the replacement is valid.
+      let loads=idCardPhotoLoads.get(row);if(!loads){loads=new Map();idCardPhotoLoads.set(row,loads);}
+      const loadId=Symbol('photo');loads.set(field,loadId);
+      const control=el.closest('[data-id-card-photo-field]'),label=control?.querySelector('.id-card-upload span'),previousLabel=label?.textContent||'Choose photo';
+      draft.pending++;el.disabled=true;if(label)label.textContent='Loading photo…';
+      try{const image=await idCardReadPhoto(file);if(idCardDraft!==draft||!draft.rows.includes(row)||loads.get(field)!==loadId)return;row[field]=image;
         const i=draft.rows.indexOf(row),active=uniformGarments(item).find(v=>String(v.id)===String(draft.variantId)),f=S.idCardVariantFields(item,active?.id).find(x=>x.id===field);
         const input=[...currentPicker()?.querySelectorAll('[data-id-card-entry][type=file]')||[]].find(x=>Number(x.dataset.idCardEntry)===i&&x.dataset.idCardField===field);
-        if(f&&input)input.closest('td').innerHTML=idCardInput(f,row,i);
-      }catch(err){showToast(err.message||'Could not load photo.');}finally{draft.pending--;el.disabled=false;}
+        const currentControl=input?.closest('[data-id-card-photo-field]');
+        if(f&&currentControl)currentControl.outerHTML=idCardInput(f,row,i);
+      }catch(err){if(idCardDraft===draft&&draft.rows.includes(row)&&loads.get(field)===loadId)showToast(err.message||'Could not load photo.');}finally{if(loads.get(field)===loadId)loads.delete(field);draft.pending--;el.disabled=false;el.value='';if(label?.isConnected)label.textContent=previousLabel;}
     });
     picker.addEventListener('click',e=>{
       const btn=e.target.closest('button');if(!btn||btn.disabled)return;
@@ -1268,7 +1280,7 @@
         if(!sameFields&&draft.rows.some(row=>Object.values(row).some(Boolean))&&!confirm('This variant uses different fields. Changing variant will clear the entered card details. Continue?'))return;
         draft.variantId=next;if(!sameFields)draft.rows=[{}];state.uniformGalleryVariantId=next;state.uniformOptionIds=[next];state.uniformTopId='';state.uniformBottomId='';render();return;
       }
-      if(btn.hasAttribute('data-id-card-clear-photo')){const i=Number(btn.dataset.idCardClearPhoto),row=draft.rows[i],field=btn.dataset.idCardField;if(row){delete row[field];const f=S.idCardVariantFields(item,draft.variantId).find(x=>x.id===field);if(f)btn.closest('td').innerHTML=idCardInput(f,row,i);}return;}
+      if(btn.hasAttribute('data-id-card-clear-photo')){const i=Number(btn.dataset.idCardClearPhoto),row=draft.rows[i],field=btn.dataset.idCardField,control=btn.closest('[data-id-card-photo-field]');if(control?.querySelector('input[type=file]')?.disabled)return;if(row&&control){idCardPhotoLoads.get(row)?.delete(field);delete row[field];const f=S.idCardVariantFields(item,draft.variantId).find(x=>x.id===field);if(f)control.outerHTML=idCardInput(f,row,i);}return;}
       if(btn.hasAttribute('data-id-card-add-row')){
         const row={},i=draft.rows.length;draft.rows.push(row);
         const fields=S.idCardVariantFields(item,draft.variantId).filter(f=>f.title),body=picker.querySelector('.id-card-entries tbody');
