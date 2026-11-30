@@ -7674,3 +7674,33 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 .id-card-review-list dl div{display:grid;grid-template-columns:minmax(55px,1fr) 2fr;gap:6px}
 .id-card-review-list dt{font-weight:600}.id-card-review-list dd{margin:0;white-space:pre-wrap;min-width:0}
 .id-card-review-list img{width:65px;height:85px;object-fit:contain}
+
+/* Bulk quotation: independent multi-variant selections and quantities. */
+.bulk-rates-detail-page .bulk-variant-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:14px}
+.bulk-rates-detail-page .bulk-variant-heading h2{margin:0}
+.bulk-rates-detail-page .bulk-variant-heading small{font-size:12px;color:#755b79;white-space:nowrap}
+.bulk-rates-detail-page .bulk-variant-choice{gap:8px}
+.bulk-rates-detail-page .bulk-variant-choice span{flex:1}
+.bulk-rates-detail-page .bulk-variant-check{display:grid;place-items:center;flex:0 0 18px;width:18px;height:18px;border:1px solid #cbbfce;border-radius:4px;background:#fff;font-size:13px;font-style:normal;font-weight:800;color:#fff}
+.bulk-rates-detail-page .bulk-variant-choice.selected .bulk-variant-check{background:#872192;border-color:#872192}
+.bulk-rates-detail-page .bulk-variant-choice:focus-visible{outline:2px solid #872192;outline-offset:3px}
+.bulk-rates-detail-page .bulk-rate-line-panel{padding:16px 0 18px;border-bottom:1px solid #e6deea;margin-top:14px}
+.bulk-rates-detail-page .bulk-rate-mrp{font-size:13px;color:#716a75;margin:0 0 12px}
+.bulk-rates-detail-page .bulk-rate-quantity-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
+.bulk-rates-detail-page .bulk-rate-quantity-row label{font-size:14px;font-weight:800}
+.bulk-rates-detail-page .bulk-rate-quantity-row input{width:132px;max-width:100%;min-width:0}
+.bulk-rates-detail-page .bulk-rate-line-amount{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:12px;font-size:13px;color:#716a75}
+.bulk-rates-detail-page .bulk-rate-line-amount strong{color:#782782;font-size:18px;overflow-wrap:anywhere;text-align:right}
+.bulk-rates-detail-page .bulk-rate-calculator h2{font-size:19px;font-weight:800;margin:0}
+.bulk-rates-detail-page .bulk-quote-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #eee8ef}
+.bulk-rates-detail-page .bulk-quote-line div{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.bulk-rates-detail-page .bulk-quote-line b{font-size:14px;color:#241b27}
+.bulk-rates-detail-page .bulk-quote-line small{font-size:12px;color:#716a75}
+.bulk-rates-detail-page .bulk-quote-line strong{font-size:16px;color:#241b27;overflow-wrap:anywhere;text-align:right}
+.bulk-rates-detail-page .bulk-quote-note{margin-top:10px!important;line-height:1.5}
+@media(max-width:520px){
+  .bulk-rates-detail-page .bulk-variant-choice{padding:9px;gap:6px;min-height:58px}
+  .bulk-rates-detail-page .bulk-variant-thumb{width:32px;height:38px;flex-basis:32px}
+  .bulk-rates-detail-page .bulk-variant-choice b{font-size:13px}
+  .bulk-rates-detail-page .bulk-variant-check{flex-basis:16px;width:16px;height:16px}
+}

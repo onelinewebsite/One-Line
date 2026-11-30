@@ -47,7 +47,11 @@
     return new Blob(chunks,{type:'application/pdf'});
   }
   async function makeQuotation(data){
-    if(!data||!Number.isSafeInteger(data.qty)||data.qty<1||!Number.isFinite(data.rate)||data.rate<0||!Number.isFinite(data.total)||Math.abs(data.qty*data.rate-data.total)>0.0001)throw new Error('Please enter a valid quantity and price.');
+    const validLine=line=>Number.isSafeInteger(line?.qty)&&line.qty>=1&&Number.isFinite(line.rate)&&line.rate>=0&&Number.isFinite(line.total)&&Math.abs(line.qty*line.rate-line.total)<0.0001;
+    const lines=Array.isArray(data?.lines)?data.lines:[];
+    const multi=lines.length>0;
+    const validMulti=multi&&lines.every(validLine)&&lines.reduce((sum,line)=>sum+line.qty,0)===data.qty&&Math.abs(lines.reduce((sum,line)=>sum+line.total,0)-data.total)<0.0001;
+    if(!data||!Number.isSafeInteger(data.qty)||data.qty<1||!Number.isFinite(data.total)||!(multi?validMulti:validLine(data)))throw new Error('Please enter a valid quantity and price.');
     let logo;
     try{logo=await image('one-line-logo.webp');}catch(_){throw new Error('One-Line logo could not load. Please retry.');}
     // Include the selected variant photo first, then the regular item photo.
@@ -126,16 +130,26 @@
     // Totals are deliberately above long product details and remain visible on page 1.
     rect(M,y,CONTENT_W,177,pale);
     const top=y;
-    text('QUANTITY',M+28,top+34,21,true,muted);text('UNIT PRICE',M+CONTENT_W/2,top+34,21,true,muted,'center');text('TOTAL QUOTATION',R-28,top+34,21,true,purple,'right');
+    text('QUANTITY',M+28,top+34,21,true,muted);text(multi?'SELECTED VARIANTS':'UNIT PRICE',M+CONTENT_W/2,top+34,21,true,muted,'center');text('TOTAL QUOTATION',R-28,top+34,21,true,purple,'right');
     function fit(value,target,maxWidth){let size=target;font(size,true);while(size>18&&ctx.measureText(value).width>maxWidth){size--;font(size,true);}return size;}
-    const qtyLabel=data.qty.toLocaleString('en-IN')+' pcs',rateLabel=money(data.rate);
+    const qtyLabel=data.qty.toLocaleString('en-IN')+' pcs',rateLabel=multi?String(lines.length):money(data.rate);
     text(qtyLabel,M+28,top+76,fit(qtyLabel,34,CONTENT_W*.24),true);
     text(rateLabel,M+CONTENT_W/2,top+76,fit(rateLabel,34,CONTENT_W*.29),true,ink,'center');
     // Reduce large amounts if necessary, avoiding overlapping columns.
     const size=fit(money(data.total),40,CONTENT_W*.29);
     text(money(data.total),R-28,top+76,size,true,purple,'right');
-    rect(M+28,top+100,CONTENT_W-56,2,rule);text(data.flat?'Fixed variant rate · Any quantity':'Applicable bulk slab: '+data.tier+' pieces',M+28,top+141,26,true);
+    rect(M+28,top+100,CONTENT_W-56,2,rule);text(multi?'Independent quantity and rate for each variant':data.flat?'Fixed variant rate · Any quantity':'Applicable bulk slab: '+data.tier+' pieces',M+28,top+141,26,true);
     y+=198;
+    if(multi){
+      heading('Quotation breakdown');
+      for(const row of lines){
+        ensure(115);
+        paragraph(row.name,27,true);
+        paragraph(row.qty.toLocaleString('en-IN')+' pcs × '+money(row.rate)+' = '+money(row.total),25,true,purple);
+        paragraph(row.flat?'Fixed variant rate':'Applicable bulk slab: '+row.tier+' pieces',21,false,muted);
+      }
+      ensure(55);line(y);y+=8;paragraph('Total: '+money(data.total),31,true,purple);
+    }
     // Place the main photo and up to two additional variant views side-by-side.
     // Keep the price and product details on one page for ordinary quotations.
     const displayedSources=new Set(primarySource?[primarySource]:[]);
@@ -164,17 +178,20 @@
         }
       }
     }
-    if(data.tiers?.length){
-      ensure(180);heading('Bulk rate schedule');
+    function rateSchedule(tiers,activeTier,title){
+      if(!tiers?.length)return;
+      ensure(180);heading(title);
       ensure(94);rect(M,y,CONTENT_W,45,pale);text('Quantity range',M+18,y+31,22,true);text('Price per piece',R-18,y+31,22,true,ink,'right');y+=49;
-      for(const tier of data.tiers){
+      for(const tier of tiers){
         ensure(49);
-        const current=tier.range===data.tier;
+        const current=tier.range===activeTier;
         if(current)rect(M,y,CONTENT_W,44,pale);
         text(tier.flat?'Any quantity':tier.range+' pieces',M+18,y+31,24,current,current?purple:ink);
         text(money(tier.rate),R-18,y+31,24,current,current?purple:ink,'right');y+=45;
       }
     }
+    if(multi){for(const row of lines)rateSchedule(row.tiers,row.tier,row.name+' · Bulk rate schedule');}
+    else rateSchedule(data.tiers,data.tier,'Bulk rate schedule');
     y+=12;paragraph('This is a quantity-based price quotation, not an order confirmation.',21,false,muted);
     footer();
     return {blob:pdfBlob(pages),filename:'One-Line-Quotation-'+String(data.itemId||'item').replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,65)+'-'+reference+'.pdf'};

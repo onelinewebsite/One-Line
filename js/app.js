@@ -5,7 +5,7 @@
   const state={
     screen:'home',products:S.getProducts(),categories:S.getCategories(),customCatalogCategories:S.getCustomCatalogCategories?.()||[],customCatalogItems:S.getCustomCatalogItems?.()||[],customCatalogFabrics:S.getCustomCatalogFabrics?.()||[],customSportswearFabrics:S.getCustomSportswearFabrics?.()||[],customSportswearTypes:S.getCustomSportswearTypes?.()||[],customPrintTypes:S.getCustomPrintTypes?.()||[],printableIncludePrint:false,printablePrintQty:{},printableSelectedPrintIds:[],printableActivePrintId:'',printableActivePrintSize:'',printInfoId:'',fabricPricingLoading:false,fabricPricingError:'',customCategoryId:'',customItemId:'',customFabricId:'',customQuality:'',customSportswearTypeId:'',sportswearSizeQty:{},uniformTopId:'',uniformBottomId:'',uniformOptionIds:[],uniformSizeQty:{},uniformGalleryVariantId:'',orderDetailsSelectedSize:'',enquiryBusyId:'',enquirySuccessId:'',cart:[],orders:[],enquiries:[],settings:S.getSettings(),
     filterCategories:[],filterSubs:[],filterOptions:[],filterOpen:false,filterDraft:null,selected:null,previewImage:'',color:'',size:'',menu:false,
-    bulkQty:{},bulkRateQty:'',bulkRateItemId:'',bulkRateVariantId:'',
+    bulkQty:{},bulkRateQty:'',bulkRateItemId:'',bulkRateVariantIds:null,bulkRateVariantQty:Object.create(null),bulkRateGalleryId:'',
     teamStep:1,teamUnlockedStep:1,teamFront:{background:'',fileName:'',layers:[]},teamBack:{background:'',fileName:'',layers:[{id:'team-name',type:'fixedText',text:'NAME',x:50,y:24,sizePct:7},{id:'team-number',type:'fixedText',text:'99',x:50,y:55,sizePct:22}]},teamRows:[{name:'',number:'',size:'M'}],teamActiveLayer:'',teamCrop:null,teamEnquiryBusy:false,teamEnquirySuccess:false,pendingCustomItem:null,
     authModal:false,authStep:'phone',authPhone:'',authOtp:'',authName:'',authBusy:false,authError:'',pendingAction:'',customer:B?.customerSession?.()||null,
     backendReady:false,backendError:'',catalogQuery:'',catalogueShown:{},catalogueSearchQueries:{custom:'',ready:''},headerSearchQuery:'',headerSearchOpen:false,addresses:[],addressSearchOpen:false,addressSearchQuery:'',addressEditor:null,selectedAddressId:'',orderDetailId:'',professionalFilter:'all',professionalSearch:'',professionalSaving:false,professionalError:'',professionalFeed:[],professionalFeedLoaded:false,professionalFeedBusy:false,professionalFeedTotal:0,professionalNextPage:0,accountLoaded:false,accountSyncing:false,cartVersion:0,cartUpdatedAt:'',ordersStamp:'',enquiriesStamp:'',profileUpdatedAt:'',
@@ -526,9 +526,19 @@
   function sportswearFromRate(item){const types=sportswearTypes(item),fabrics=sportswearFabrics(item);if(!types.length||!fabrics.length)return null;const values=[];types.forEach(t=>fabrics.forEach(x=>x.qualities.forEach(q=>{const r=sportswearRate(x.fabric,q,t);if(r!==null)values.push(r);})));return values.length?Math.min(...values):null;}
   function configuredCustomFinalRate(item){const raw=item?.rate;const value=raw===null||raw===undefined||raw===''?null:Number(raw);return Number.isFinite(value)&&value>=0?value:null;}
   function bulkAvailableVariants(item){return S.bulkVariants(item).filter(v=>v.enabled&&v.name);}
+  function resetBulkRateSelection(itemId){
+    state.bulkRateItemId=String(itemId);state.bulkRateQty='';state.bulkRateVariantIds=null;
+    state.bulkRateVariantQty=Object.create(null);state.bulkRateGalleryId='';
+  }
+  function bulkSelectedVariants(item){
+    const available=bulkAvailableVariants(item);
+    if(state.bulkRateVariantIds===null&&available.length)state.bulkRateVariantIds=[available[0].id];
+    const ids=new Set(state.bulkRateVariantIds||[]);
+    return available.filter(v=>ids.has(v.id));
+  }
   function bulkSelectedVariant(item){
-    const variants=bulkAvailableVariants(item);
-    return variants.find(v=>v.id===state.bulkRateVariantId)||variants[0]||null;
+    const selected=bulkSelectedVariants(item);
+    return selected.find(v=>v.id===state.bulkRateGalleryId)||selected[0]||null;
   }
   function bulkOptionalPrice(value){
     return value===null||value===undefined||value===''||!Number.isFinite(Number(value))||Number(value)<0?null:Number(value);
@@ -554,73 +564,114 @@
     const own=variant?.images||[];
     return [...new Set((own.length?own:[...(item.images||[]),item.card_image_url]).filter(Boolean))];
   }
-  function bulkVariantHtml(item,selected=bulkSelectedVariant(item)){
-    const variants=bulkAvailableVariants(item);
+  function bulkVariantHtml(item){
+    const variants=bulkAvailableVariants(item),selected=bulkSelectedVariants(item),ids=new Set(selected.map(v=>v.id));
     if(!variants.length)return S.bulkVariants(item).length?'<p class="bulk-rates-description">No variants are available right now.</p>':'';
-    return '<section class="bulk-variant-panel"><h2>Choose a variant</h2><div class="bulk-variant-choices">'+variants.map(v=>{
-      const tiers=bulkRateTiers(item,v),min=tiers.length?Math.min(...tiers.map(t=>t.rate)):null;
-      return '<button type="button" class="bulk-variant-choice '+(selected?.id===v.id?'selected':'')+'" data-bulk-variant-choice="'+S.esc(v.id)+'" aria-pressed="'+(selected?.id===v.id)+'">'+(v.images[0]?img(v.images[0],v.name,'bulk-variant-thumb'):'')+'<span><b>'+S.esc(v.name)+'</b>'+(min!==null?'<small>'+(tiers.length===1&&tiers[0].flat?'':'From ')+S.money(min)+'</small>':'')+'</span></button>';
-    }).join('')+'</div>'+(selected?.description?'<p class="bulk-rates-description">'+S.esc(selected.description)+'</p>':'')+(selected?variantHighlightsHtml(selected):'')+'</section>';
+    return '<section class="bulk-variant-panel"><div class="bulk-variant-heading"><h2>Select variants</h2><small>'+selected.length+' selected</small></div><div class="bulk-variant-choices">'+variants.map(v=>{
+      const tiers=bulkRateTiers(item,v),min=tiers.length?Math.min(...tiers.map(t=>t.rate)):null,on=ids.has(v.id);
+      return '<button type="button" class="bulk-variant-choice '+(on?'selected':'')+'" data-bulk-variant-choice="'+S.esc(v.id)+'" aria-pressed="'+on+'">'+(v.images[0]?img(v.images[0],v.name,'bulk-variant-thumb'):'')+'<span><b>'+S.esc(v.name)+'</b>'+(min!==null?'<small>'+(tiers.length===1&&tiers[0].flat?'':'From ')+S.money(min)+'</small>':'')+'</span><i class="bulk-variant-check" aria-hidden="true">'+(on?'✓':'')+'</i></button>';
+    }).join('')+'</div></section>';
   }
-  function bulkRateSummaryHtml(item,qty,variant=bulkSelectedVariant(item)){
-    const quote=bulkRateQuote(item,qty,variant);
-    if(!quote.valid)return '<p>Enter a whole-number quantity to get your quotation.</p>';
-    if(!quote.tier)return '<p>No bulk rate is listed for '+S.esc(String(quote.qty))+' pieces. Check the quantity ranges above.</p>';
-    return (variant?'<div class="bulk-rate-result-line"><span>Variant</span><strong>'+S.esc(variant.name)+'</strong></div>':'')+
-      '<div class="bulk-rate-result-line"><span>Quantity</span><strong>'+quote.qty+' pieces</strong></div>'+
-      (bulkOptionalPrice(variant?.mrp)!==null?'<div class="bulk-rate-result-line"><span>MRP per piece</span><strong>'+S.money(Number(variant.mrp))+'</strong></div>':'')+
-      '<div class="bulk-rate-result-line"><span>Price per piece</span><strong>'+S.money(quote.tier.rate)+'</strong></div>'+
-      '<div class="bulk-rate-result-line bulk-rate-total"><span>Quotation total</span><strong>'+S.money(quote.total)+'</strong></div>';
+  function bulkRateSelection(item){
+    const hasVariants=S.bulkVariants(item).length>0;
+    const variants=hasVariants?bulkSelectedVariants(item):[null];
+    const lines=variants.map(variant=>bulkRateQuote(item,variant?state.bulkRateVariantQty[variant.id]:state.bulkRateQty,variant));
+    const validLines=lines.filter(q=>q.tier);
+    return {hasVariants,lines,ready:lines.length>0&&validLines.length===lines.length,
+      qty:validLines.reduce((n,q)=>n+q.qty,0),total:validLines.reduce((n,q)=>n+q.total,0)};
+  }
+  function bulkRateSummaryHtml(item,selection=bulkRateSelection(item)){
+    const {hasVariants,lines,ready,qty,total}=selection;
+    if(!lines.length)return '<p>'+(bulkAvailableVariants(item).length?'Select one or more variants to get your quotation.':'No variants are available right now.')+'</p>';
+    const lineHtml=lines.map(q=>{
+      const name=q.variant?.name||'Quantity';
+      return '<div class="bulk-quote-line"><div><b>'+S.esc(name)+'</b><small>'+(!q.valid?'Enter a whole-number quantity':!q.tier?'No rate for '+S.esc(String(q.qty))+' pieces':q.qty+' pcs × '+S.money(q.tier.rate))+'</small></div><strong>'+(q.tier?S.money(q.total):'—')+'</strong></div>';
+    }).join('');
+    return lineHtml+'<div class="bulk-rate-result-line"><span>Total pieces'+(!ready?' (priced)':'')+'</span><strong>'+qty.toLocaleString('en-IN')+'</strong></div>'+
+      '<div class="bulk-rate-result-line bulk-rate-total"><span>'+(ready?'Quotation total':'Priced subtotal')+'</span><strong>'+S.money(total)+'</strong></div>'+
+      (!ready?'<p class="bulk-quote-note">Enter a valid quantity for every '+(hasVariants?'selected variant':'item')+' to download the quotation.</p>':'');
+  }
+  function bulkRateLineHtml(item,variant,index){
+    const tiers=bulkRateTiers(item,variant),qty=variant?(state.bulkRateVariantQty[variant.id]??''):state.bulkRateQty;
+    const inputId='bulkRateQuantity-'+index;
+    return '<section class="bulk-rates-panel bulk-rate-line-panel" data-bulk-rate-line'+(variant?' data-bulk-rate-variant-id="'+S.esc(variant.id)+'"':'')+'>'+
+      '<h2>'+(variant?S.esc(variant.name):'Bulk quantity rates')+'</h2>'+
+      (variant?.description?'<p class="bulk-rates-description">'+S.esc(variant.description)+'</p>':'')+
+      (variant?variantHighlightsHtml(variant):'')+
+      (bulkOptionalPrice(variant?.mrp)!==null?'<p class="bulk-rate-mrp">MRP per piece: '+S.money(variant.mrp)+'</p>':'')+
+      (tiers.length?'<div class="bulk-rate-tier-list">'+tiers.map(t=>'<div class="bulk-rate-tier" data-bulk-rate-tier data-min="'+t.min+'" data-max="'+(t.max===null?'':t.max)+'"><span>'+(t.flat?'Any quantity':S.esc(bulkRateTierLabel(t))+' pieces')+'</span><strong>'+S.money(t.rate)+' <small>/ piece</small></strong></div>').join('')+'</div>':'<p>Bulk rates have not been added yet.</p>')+
+      '<div class="bulk-rate-quantity-row"><label for="'+inputId+'">'+(variant?'Quantity':'Enter quantity to get your quotation')+'</label><input type="number" id="'+inputId+'" min="1" max="1000000" step="1" inputmode="numeric" data-bulk-rate-qty placeholder="e.g. 30" value="'+S.esc(qty)+'"></div>'+
+      '<div class="bulk-rate-line-amount" data-bulk-rate-line-amount aria-live="polite"></div></section>';
   }
   function bulkRatesDetail(item){
-    if(state.bulkRateItemId!==String(item.id)){state.bulkRateItemId=String(item.id);state.bulkRateQty='';state.bulkRateVariantId='';}
-    const variant=bulkSelectedVariant(item);state.bulkRateVariantId=variant?.id||'';
-    const c=customCategoryForItem(item),tiers=bulkRateTiers(item,variant),images=bulkVariantImages(item,variant),displayId=String(item.display_id||'').trim();
+    if(state.bulkRateItemId!==String(item.id))resetBulkRateSelection(item.id);
+    const selected=bulkSelectedVariants(item),variant=bulkSelectedVariant(item);
+    const c=customCategoryForItem(item),images=bulkVariantImages(item,variant||bulkAvailableVariants(item)[0]||null),displayId=String(item.display_id||'').trim();
+    const hasVariants=S.bulkVariants(item).length>0;
     return '<main class="product-fullscreen custom-item-page bulk-rates-detail-page screen screen-enter"><div class="product-full-inner custom-item-inner">'+
       '<section class="product-full-media">'+detailSlider(images,item.title||'Bulk rate item')+'</section>'+
       '<section class="product-full-info custom-item-info"><div class="custom-item-meta-row"><span class="eyebrow">BULK RATES'+(c?' / '+S.esc(c.name):'')+'</span>'+(displayId?'<div class="custom-uniform-item-id"><span>ID</span><b>'+S.esc(displayId)+'</b></div>':'')+'</div>'+
       '<div class="item-detail-title-row custom-item-title-row"><h1>'+S.esc(item.title||'Bulk rate item')+'</h1><button type="button" class="inline-share-button item-title-share" data-share-kind="custom-item" data-share-value="'+S.esc(item.id)+'" data-share-label="'+S.esc(item.title||'Bulk rates')+'" aria-label="Share item">'+I('share')+'<span>Share</span></button></div>'+
       (item.description?'<p class="bulk-rates-description">'+S.esc(item.description)+'</p>':'')+
-      readyStockHighlightsHtml(item)+bulkVariantHtml(item,variant)+
-      '<section class="bulk-rates-panel" aria-label="Quantity price list"><h2>Bulk quantity rates'+(variant?' · '+S.esc(variant.name):'')+'</h2>'+
-      (tiers.length?'<div class="bulk-rate-tier-list">'+tiers.map(t=>'<div class="bulk-rate-tier" data-bulk-rate-tier data-min="'+t.min+'" data-max="'+(t.max===null?'':t.max)+'"><span>'+(t.flat?'Any quantity':S.esc(bulkRateTierLabel(t))+' pieces')+'</span><strong>'+S.money(t.rate)+' <small>/ piece</small></strong></div>').join('')+'</div>':'<p>Bulk rates have not been added yet.</p>')+
-      '</section><section class="bulk-rate-calculator" aria-label="Bulk quantity calculator"><label for="bulkRateQuantity">Enter quantity to get your quotation</label><input type="number" id="bulkRateQuantity" min="1" max="1000000" step="1" inputmode="numeric" data-bulk-rate-qty placeholder="e.g. 30" value="'+S.esc(state.bulkRateQty)+'">'+
-      '<div class="bulk-rate-quote" data-bulk-rate-summary aria-live="polite">'+bulkRateSummaryHtml(item,state.bulkRateQty,variant)+'</div><button type="button" class="bulk-quote-download" data-bulk-quote-download disabled>Download your quotation</button><p class="bulk-quote-status" data-bulk-quote-status role="status"></p></section>'+
+      readyStockHighlightsHtml(item)+bulkVariantHtml(item)+
+      (hasVariants?selected:[null]).map((v,i)=>bulkRateLineHtml(item,v,i)).join('')+
+      '<section class="bulk-rate-calculator" aria-label="Bulk quotation"><h2>Quotation summary</h2><div class="bulk-rate-quote" data-bulk-rate-summary aria-live="polite">'+bulkRateSummaryHtml(item)+'</div><button type="button" class="bulk-quote-download" data-bulk-quote-download disabled>Download your quotation</button><p class="bulk-quote-status" data-bulk-quote-status role="status"></p></section>'+
       '</section></div></main>';
   }
   function bindBulkRateCalculator(){
-    const input=root.querySelector('[data-bulk-rate-qty]');if(!input)return;
+    const page=root.querySelector('.bulk-rates-detail-page');if(!page)return;
     const item=state.customCatalogItems.find(v=>String(v.id)===String(state.customItemId));if(!item||!isBulkRatesCustomItem(item))return;
-    const button=root.querySelector('[data-bulk-quote-download]'),status=root.querySelector('[data-bulk-quote-status]');
+    const button=page.querySelector('[data-bulk-quote-download]'),status=page.querySelector('[data-bulk-quote-status]');
+    const choices=[...page.querySelectorAll('[data-bulk-variant-choice]')],panels=[...page.querySelectorAll('[data-bulk-rate-line]')];
     let downloading=false;
     const sync=()=>{
-      state.bulkRateQty=input.value;const summary=root.querySelector('[data-bulk-rate-summary]');if(summary)summary.innerHTML=bulkRateSummaryHtml(item,input.value);
-      const quote=bulkRateQuote(item,input.value);
-      root.querySelectorAll('[data-bulk-rate-tier]').forEach(row=>row.classList.toggle('selected',!!quote.tier&&Number(row.dataset.min)===quote.tier.min));
-      if(button)button.disabled=downloading||!quote.tier;
+      const selection=bulkRateSelection(item);
+      panels.forEach((panel,index)=>{
+        const quote=selection.lines[index];
+        if(!quote)return;
+        panel.querySelectorAll('[data-bulk-rate-tier]').forEach(row=>row.classList.toggle('selected',!!quote.tier&&Number(row.dataset.min)===quote.tier.min));
+        const amount=panel.querySelector('[data-bulk-rate-line-amount]');
+        if(amount)amount.innerHTML=quote.tier?'<span>'+S.money(quote.tier.rate)+' / piece</span><strong>'+S.money(quote.total)+'</strong>':quote.valid?'<span>No rate for this quantity</span>':'<span>Enter quantity to calculate</span>';
+      });
+      const summary=page.querySelector('[data-bulk-rate-summary]');if(summary)summary.innerHTML=bulkRateSummaryHtml(item,selection);
+      if(button)button.disabled=downloading||!selection.ready;
       if(status&&!downloading)status.textContent='';
     };
-    input.addEventListener('input',sync);
-    root.querySelectorAll('[data-bulk-variant-choice]').forEach(choice=>choice.addEventListener('click',()=>{
+    panels.forEach(panel=>{
+      const input=panel.querySelector('[data-bulk-rate-qty]'),id=panel.dataset.bulkRateVariantId;
+      input.addEventListener('input',()=>{
+        if(id===undefined)state.bulkRateQty=input.value;else state.bulkRateVariantQty[id]=input.value;
+        sync();
+      });
+    });
+    choices.forEach(choice=>choice.addEventListener('click',()=>{
       if(downloading)return;
-      state.bulkRateVariantId=choice.dataset.bulkVariantChoice;state.bulkRateQty=input.value;
+      const id=choice.dataset.bulkVariantChoice,ids=new Set(bulkSelectedVariants(item).map(v=>v.id));
+      if(ids.has(id)){ids.delete(id);if(state.bulkRateGalleryId===id)state.bulkRateGalleryId='';}
+      else{ids.add(id);state.bulkRateGalleryId=id;}
+      state.bulkRateVariantIds=[...ids];
       const scroll=window.scrollY;render();window.scrollTo(0,scroll);
+      // Keep keyboard selection usable after the storefront has re-rendered.
+      [...root.querySelectorAll('[data-bulk-variant-choice]')].find(el=>el.dataset.bulkVariantChoice===id)?.focus({preventScroll:true});
     }));
     button?.addEventListener('click',async()=>{
-      const quote=bulkRateQuote(item,input.value),variant=quote.variant;
-      if(!quote.tier||downloading)return;
+      const selection=bulkRateSelection(item);
+      if(!selection.ready||downloading)return;
       downloading=true;sync();button.textContent='Preparing quotation…';
       try{
         if(!window.OneLineBulkQuotationPdf)throw new Error('Quotation tool is not loaded. Please refresh and try again.');
+        const quotes=selection.lines,first=quotes[0],variant=first.variant,multi=quotes.length>1;
         await window.OneLineBulkQuotationPdf({
           title:item.title||'Bulk item',itemId:item.display_id||item.id,category:customCategoryForItem(item)?.name||'Bulk Rates',
           description:item.description||'',highlights:readyStockHighlights(item),
-          variants:variant?[{title:'Variant',value:variant.name,description:variant.description,highlights:readyStockHighlights(variant),images:variant.images,mrp:bulkOptionalPrice(variant.mrp)}]:[],images:bulkVariantImages(item,variant),
-          qty:quote.qty,rate:quote.tier.rate,total:quote.total,tier:bulkRateTierLabel(quote.tier),flat:!!quote.tier.flat,tiers:quote.tiers.map(t=>({range:bulkRateTierLabel(t),rate:t.rate,flat:!!t.flat}))
+          variants:quotes.filter(q=>q.variant).map(q=>({title:'Variant',value:q.variant.name,description:q.variant.description,highlights:readyStockHighlights(q.variant),images:q.variant.images,mrp:bulkOptionalPrice(q.variant.mrp)})),
+          images:[...new Set(quotes.flatMap(q=>bulkVariantImages(item,q.variant)))],
+          qty:selection.qty,total:selection.total,
+          ...(multi?{lines:quotes.map(q=>({name:q.variant.name,qty:q.qty,rate:q.tier.rate,total:q.total,tier:bulkRateTierLabel(q.tier),flat:!!q.tier.flat,tiers:q.tiers.map(t=>({range:bulkRateTierLabel(t),rate:t.rate,flat:!!t.flat}))}))}:{rate:first.tier.rate,tier:bulkRateTierLabel(first.tier),flat:!!first.tier.flat,tiers:first.tiers.map(t=>({range:bulkRateTierLabel(t),rate:t.rate,flat:!!t.flat}))})
         });
         if(status.isConnected)status.textContent='Quotation downloaded.';
       }catch(err){if(status.isConnected)status.textContent=err.message||'Could not download the quotation. Please try again.';}
-      finally{downloading=false;if(button.isConnected){button.textContent='Download your quotation';button.disabled=!bulkRateQuote(item,input.value).tier;}}
+      finally{downloading=false;if(button.isConnected){button.textContent='Download your quotation';button.disabled=!bulkRateSelection(item).ready;}}
     });
     sync();
   }
@@ -2012,7 +2063,7 @@
       state.screen='customCategory';
       window.scrollTo(0,0);
     }
-    state.customItemId=String(itemId);state.bulkRateQty='';state.bulkRateItemId=String(itemId);state.bulkRateVariantId='';
+    state.customItemId=String(itemId);resetBulkRateSelection(itemId);
     state.customFabricId='';state.customQuality='';state.customSportswearTypeId='';state.sportswearSizeQty={};
     state.printableIncludePrint=false;state.printablePrintQty={};state.printableSelectedPrintIds=[];state.printableActivePrintId='';state.printableActivePrintSize='';
     state.uniformTopId='';state.uniformBottomId='';state.uniformOptionIds=[];state.uniformSizeQty={};state.uniformGalleryVariantId='';state.orderDetailsSelectedSize='';
