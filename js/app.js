@@ -2432,10 +2432,12 @@
     resetZoomState();state.legal='';state.screen=next||'home';restoreRouteState(state.screen,e.state||{});state.menu=false;state.filterOpen=false;state.filterDraft=null;render();if(state.screen==='customItem')void refreshCustomerFabricPricing(state.customItemId,{silent:true});requestAnimationFrame(()=>window.scrollTo(0,Number(e.state?.scrollY||0)));
   });
   if(state.screen==='professional'&&professionalActive())void loadProfessionalFeed(true);
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js?v=234').catch(()=>{});
+
   // A deep JSON.stringify of 5,000+ items on every refresh blocks low-end phones.
   const initialStamp=()=>String(S.getCatalogueRevision?.()||0)+':'+String(S.getCustomCatalogCategories?.().length||0)+':'+String(S.getCustomCatalogFabrics?.().length||0)+':'+String(B?.publicRevision?.()||0);
   let renderedStamp=initialStamp();
+  // Display the existing storefront shell immediately; live catalogue data follows.
+  render();
   B?.ready?.().then(async r=>{state.backendReady=true;if(r?.error)state.backendError=r.error.message||String(r.error);state.products=S.getProducts();state.categories=S.getCategories();state.customCatalogCategories=(S.getCustomCatalogCategories?.()||r?.customCategories||[]).map(c=>['uniform','kids uniform'].includes(String(c.name||'').trim().toLowerCase())?{...c,name:'Uniform'}:c);state.customCatalogItems=S.getCustomCatalogItems?.()||r?.customItems||[];state.customCatalogFabrics=S.getCustomCatalogFabrics?.()||r?.customFabrics||[];state.customSportswearFabrics=S.getCustomSportswearFabrics?.()||r?.customSportswearFabrics||[];state.customSportswearTypes=S.getCustomSportswearTypes?.()||r?.customSportswearTypes||[];state.customPrintTypes=S.getCustomPrintTypes?.()||r?.customPrintTypes||[];state.settings=S.getSettings();restoreRouteState(state.screen,history.state||{});try{history.replaceState({...history.state,...routeState(state.screen,history.state?.scrollY||0)},'',routeUrl(state.screen));}catch(_){}if(B?.customerSession?.()?.token){restoreCartPreview();state.accountLoaded=false;}
     renderedStamp=initialStamp();render();
     // Public catalogue is already visible. Never hold the UI behind account sync.

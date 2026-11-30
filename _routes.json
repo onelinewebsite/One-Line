@@ -3,7 +3,21 @@
   "include": [
     "/api/*",
     "/media/*",
-    "/share/*"
+    "/share/*",
+    "/admin.html",
+    "/b2b.html",
+    "/custom-t-shirts-kerala.html",
+    "/index.html",
+    "/jersey-customisation-kerala.html",
+    "/management.html",
+    "/polo-t-shirts-malappuram.html",
+    "/print-guide.html",
+    "/staff.html",
+    "/t-shirt-customisation-kozhikode.html",
+    "/t-shirt-wholesale-kerala.html",
+    "/uniform-customisation-kerala.html",
+    "/catalog",
+    "/catalog/*"
   ],
   "exclude": []
 }

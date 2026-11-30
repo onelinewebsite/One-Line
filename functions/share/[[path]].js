@@ -142,7 +142,7 @@ function pageMeta(type,id,row,requestUrl){
     '<link rel="canonical" href="'+esc(requestUrl)+'">';
 }
 async function servePage(request,type,id,row,env){
-  const res=await env.ASSETS.fetch(new Request(new URL('/index.html',request.url),{headers:{accept:'text/html'}}));
+  const res=await env.ASSETS.fetch(new Request(new URL('/',request.url),{headers:{accept:'text/html'}}));
   if(!res.ok)return new Response('Website is unavailable',{status:503});
   let html=await res.text();
   const meta=pageMeta(type,id,row,request.url);

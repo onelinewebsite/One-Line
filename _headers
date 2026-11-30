@@ -22,3 +22,39 @@
 
 /assets/*
   Cache-Control: public, max-age=86400
+
+/admin
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/b2b
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/custom-t-shirts-kerala
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/jersey-customisation-kerala
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/management
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/polo-t-shirts-malappuram
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/print-guide
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/staff
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/t-shirt-customisation-kozhikode
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/t-shirt-wholesale-kerala
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/uniform-customisation-kerala
+  Cache-Control: no-cache, no-store, must-revalidate
