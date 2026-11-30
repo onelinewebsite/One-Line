@@ -7560,7 +7560,7 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 .id-card-cart-summary{font-size:12px;color:#66596e;margin:6px 0}
 
 /* Desktop only: wide schemas occupy the shared product grid's second row.
-   The standard gallery retains its normal column/size and the product info
+   The gallery retains its shared column and the product info
    retains its ordinary inset, title text, prices and controls. */
 @media(min-width:900px){
   .id-card-detail-page:has(.id-card-picker[data-id-card-wide="true"]) .product-full-inner{
@@ -7580,7 +7580,7 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
   .id-card-detail-page .id-card-picker[data-id-card-wide="true"] .id-card-form{
     grid-column:1 / -1;grid-row:3;padding:24px clamp(18px,3vw,40px) 0!important;
   }
-  .id-card-detail-page:has(.id-card-picker[data-id-card-wide="true"]) .uniform-actions-anchor{
+  .id-card-detail-page:has(.id-card-picker[data-id-card-wide="true"]) .id-card-submit-area{
     grid-column:2;grid-row:4;justify-self:stretch;box-sizing:border-box;padding-inline:clamp(26px,4vw,58px)!important;
   }
   .id-card-detail-page:has(.id-card-picker[data-id-card-wide="true"]) .catalogue-public-details-bottom{
@@ -7655,3 +7655,12 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
   .bulk-rates-detail-page .bulk-variant-choice b{font-size:13px}
   .bulk-rates-detail-page .bulk-variant-check{flex-basis:16px;width:16px;height:16px}
 }
+
+/* ID cards: smaller product gallery on tablets/desktops, unchanged phone gallery. */
+@media(min-width:768px){
+  .id-card-detail-page .product-full-media .detail-slider{width:50%!important;max-width:100%!important;margin:0 auto!important}
+}
+.id-card-detail-page .id-card-submit-area{width:100%;margin-top:16px;margin-bottom:12px}
+.id-card-detail-page .id-card-submit-button{min-height:46px;width:100%;display:flex;align-items:center;justify-content:center;gap:10px}
+
+.id-card-checkout-review{padding:0 0 10px;min-width:0}.id-card-checkout-review>small{color:#66596e;display:block;font-size:12px}

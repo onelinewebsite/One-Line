@@ -4,7 +4,7 @@
   let root=document.getElementById('admin-app');
   const requested=(document.body.dataset.portalRole||'admin').toLowerCase();
   const esc=S.esc,money=S.money;
-  const state={profile:null,view:'customCatalog',loading:true,error:'',toast:'',menu:false,products:[],categories:[],subcategories:[],orders:[],orderItems:[],activity:[],customers:[],customerAddresses:[],customerDataLoaded:false,customerDataLoading:false,customerDataError:'',carts:[],profiles:[],customerLoginKeys:[],customerLoginLoading:false,categoryAccessGrants:{},categoryAccessLoaded:false,categoryAccessLoading:false,newCustomerLoginId:'',customCatalogCategories:[],customCatalogItems:[],customCatalogFabrics:[],customSportswearFabrics:[],customSportswearTypes:[],customPrintTypes:[],redeemCodes:[],enquiries:[],settings:S.getSettings?.()||{},customSchemaReady:true,sportswearSchemaReady:true,editor:null,editSections:{},editFields:{},categoryEditor:null,categoryType:'custom',customCategoryEditor:null,customItemEditor:null,query:'',orderQuery:'',orderFilter:'All',orderStatusFilter:'All',customerQuery:'',customerSearchOpen:false,enquiryQuery:'',catalogEnquiryQuery:'',customCatalogQuery:'',customCatalogSearchOpen:false,customCatalogCategoryOpen:'',adminCatalogueShown:{},productCategoryFilter:'',staffStockMode:'sold',detailOrderId:'',detailEnquiryId:''};
+  const state={profile:null,view:'customCatalog',loading:true,error:'',toast:'',menu:false,products:[],categories:[],subcategories:[],orders:[],orderItems:[],idCardOrders:[],idCardOrderItems:[],idCardOrdersLoaded:false,idCardOrdersLoading:false,idCardOrdersError:'',idCardOrderFilter:'All',idCardExportBusy:false,activity:[],customers:[],customerAddresses:[],customerDataLoaded:false,customerDataLoading:false,customerDataError:'',carts:[],profiles:[],customerLoginKeys:[],customerLoginLoading:false,categoryAccessGrants:{},categoryAccessLoaded:false,categoryAccessLoading:false,newCustomerLoginId:'',customCatalogCategories:[],customCatalogItems:[],customCatalogFabrics:[],customSportswearFabrics:[],customSportswearTypes:[],customPrintTypes:[],redeemCodes:[],enquiries:[],settings:S.getSettings?.()||{},customSchemaReady:true,sportswearSchemaReady:true,editor:null,editSections:{},editFields:{},categoryEditor:null,categoryType:'custom',customCategoryEditor:null,customItemEditor:null,query:'',orderQuery:'',orderFilter:'All',orderStatusFilter:'All',customerQuery:'',customerSearchOpen:false,enquiryQuery:'',catalogEnquiryQuery:'',customCatalogQuery:'',customCatalogSearchOpen:false,customCatalogCategoryOpen:'',adminCatalogueShown:{},productCategoryFilter:'',staffStockMode:'sold',detailOrderId:'',detailEnquiryId:''};
   const portalBusyEnabled=['admin','management','staff'].includes(requested);
   const portalBusy={pending:0,session:false,armUntil:0,hideTimer:null};
   function portalBusyElement(){
@@ -176,7 +176,7 @@
         portalNav.position=position;
         portalNav.lastKey=portalScreenKey(portalScreen());
       }
-      render();portalNav.restoring=false;
+      render();portalNav.restoring=false;if(state.view==='idCardOrders'&&!state.idCardOrdersLoaded)void loadIdCardOrders();
       window.scrollTo(0,0);
     }
   });
@@ -250,7 +250,7 @@
     const r=requested;
     if(r==='staff')return ['stock','settings'].includes(v);
     if(r==='management')return ['products','categories','customCatalog','readyMade','customOptions','settings'].includes(v);
-    return ['products','categories','customCatalog','readyMade','customOptions','customisable','catalogEnquiries','orders','accounts','settings'].includes(v);
+    return ['products','categories','customCatalog','readyMade','customOptions','customisable','catalogEnquiries','orders','idCardOrders','accounts','settings'].includes(v);
   }
   function canEditCatalog(){return requested==='admin'||requested==='management';}
   function canDeleteProduct(){return requested==='admin';}
@@ -266,7 +266,7 @@
     if(!allowed(state.view))state.view=requested==='staff'?'stock':'products';
     const profileIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7 8a7 7 0 0 0-14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
     const roleNav=requested==='admin'
-      ?nav('customCatalog','Custom Catalogue')+nav('readyMade','Ready Made')+nav('customOptions','Custom Options')+nav('categories','Categories')+nav('orders','Orders')+nav('customers','Users')+nav('accounts','Accounts')+nav('settings','Settings')
+      ?nav('customCatalog','Custom Catalogue')+nav('readyMade','Ready Made')+nav('customOptions','Custom Options')+nav('categories','Categories')+nav('orders','Orders')+nav('idCardOrders','ID Card Orders')+nav('customers','Users')+nav('accounts','Accounts')+nav('settings','Settings')
       :requested==='management'
         ?nav('customCatalog','Custom Catalogue')+nav('readyMade','Ready Made')+nav('customOptions','Custom Options')+nav('categories','Categories')+nav('settings','Settings')
         :nav('stock','Stock')+nav('settings','Account');
@@ -278,7 +278,7 @@
         :requested==='staff'?'Search inventory and add quantities safely':'';
     return '<div class="admin-shell portal-'+requested+'"><header class="admin-head"><a class="admin-logo" href="index.html">'+img('one-line-logo.webp','One-Line')+'<span><b>ONE-LINE</b><small>'+esc(labels[requested])+'</small></span></a><button class="menu-toggle" data-action="menu" aria-label="Open menu">☰</button><nav class="admin-menu '+(state.menu?'open':'')+'">'+roleNav+'</nav><button class="portal-profile-button" data-view="settings" aria-label="Open portal settings">'+profileIcon+'</button></header><main class="admin-main">'+(state.error?'<div class="portal-error portal-data-error" role="alert">'+esc(state.error)+' <button data-action="refresh-data">Retry</button></div>':'')+view()+'</main><div class="portal-credit">Developed by <a href="https://quartzwebsolutions.com" target="_blank" rel="noopener noreferrer">Quartz Web Solutions</a></div><div class="toast" id="adminToast"></div></div>';
   }
-  function view(){if(state.view==='products')return customCatalogView();if(state.view==='stock')return stockView();return({dashboard:dashboardView,products:productsView,categories:categoriesView,customCatalog:customCatalogView,readyMade:readyMadeView,customOptions:customOptionsView,customisable:customisableView,catalogEnquiries:catalogEnquiriesView,stock:stockView,orders:ordersView,customers:customersView,carts:cartsView,activity:activityView,accounts:accountsView,settings:settingsView})[state.view]?.()||((requested==='admin'||requested==='management')?customCatalogView():customCatalogView());}
+  function view(){if(state.view==='products')return customCatalogView();if(state.view==='stock')return stockView();return({dashboard:dashboardView,products:productsView,categories:categoriesView,customCatalog:customCatalogView,readyMade:readyMadeView,customOptions:customOptionsView,customisable:customisableView,catalogEnquiries:catalogEnquiriesView,stock:stockView,orders:ordersView,idCardOrders:idCardOrdersView,customers:customersView,carts:cartsView,activity:activityView,accounts:accountsView,settings:settingsView})[state.view]?.()||((requested==='admin'||requested==='management')?customCatalogView():customCatalogView());}
   function dashboardView(){
     const today=new Date().toDateString(),todayOrders=state.orders.filter(o=>!isCatalogEnquiryOrder(o)&&new Date(o.created_at).toDateString()===today),low=stockRows().filter(x=>x.stock<=5),activeCarts=state.carts.filter(c=>Number(c.piece_count||0)>0),recentCustomers=state.customers.filter(c=>Date.now()-new Date(c.last_seen_at||c.created_at).getTime()<86400000).length;
     return '<section class="portal-overview"><div class="panel-head"><div><p class="tag">LIVE OVERVIEW</p><h1>'+esc(labels[requested])+'</h1><p>Catalogue, customers, live carts, stock and orders in one place.</p></div><button class="ghost-btn" data-action="refresh-data">Refresh</button></div><div class="metric-grid admin-metric-grid"><article><span>Ready Made</span><b>'+state.products.length+'</b><small>Stock catalogue items</small></article><article><span>Orders today</span><b>'+todayOrders.length+'</b><small>'+money(todayOrders.reduce((n,o)=>n+Number(o.total||0),0))+'</small></article><article><span>Customers</span><b>'+state.customers.length+'</b><small>'+recentCustomers+' active in 24h</small></article><article><span>Live carts</span><b>'+activeCarts.length+'</b><small>'+activeCarts.reduce((n,c)=>n+Number(c.piece_count||0),0)+' pieces selected</small></article><article><span>Low stock</span><b>'+low.length+'</b><small>Options with 5 or fewer</small></article><article><span>Enquiries</span><b>'+state.enquiries.length+'</b><small>Customization catalogue requests</small></article></div><div class="admin-quick-actions">'+(canEditCatalog()?'<button data-action="new-product">+ Ready Made</button><button data-action="new-custom-item" '+(!state.customCatalogCategories.length?'disabled':'')+'>+ Customize item</button>':'')+'<button data-view="orders">Orders</button>'+(requested==='admin'?'<button data-view="catalogEnquiries">View enquiries</button><button data-view="customisable">Customisable</button><button data-view="customCatalog">Custom catalogue</button>':'')+''+((requested==='admin'||requested==='management')?'<button data-view="carts">View live carts</button><button data-view="customers">Customers</button>':'')+'</div>'+(low.length?'<div class="clean-card"><div class="panel-head"><div><p class="tag">ATTENTION</p><h2>Low stock</h2></div><button data-view="stock">Open stock desk</button></div><div class="compact-table">'+low.slice(0,8).map(r=>'<div><b>'+esc(r.name)+'</b><span>'+esc(r.option)+'</span><strong>'+r.stock+'</strong></div>').join('')+'</div></div>':'')+'</section>';
@@ -1080,16 +1080,17 @@
   async function sourceToPngData(src){const blob=await sourceBlob(src),url=URL.createObjectURL(blob);try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(new Error('Could not open design image.'));im.src=url;});const canvas=document.createElement('canvas');canvas.width=im.naturalWidth;canvas.height=im.naturalHeight;canvas.getContext('2d').drawImage(im,0,0);return {data:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};}finally{URL.revokeObjectURL(url);}}
   function safeFileName(value){return String(value||'file').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'file';}
   function downloadText(text,name,type='application/json'){downloadBlob(new Blob([text],{type:type+';charset=utf-8'}),name);}
-  function orderById(id){return state.orders.find(o=>String(o.id)===String(id));}
+  function orderById(id){return (state.view==='idCardOrders'?state.idCardOrders:state.orders).find(o=>String(o.id)===String(id));}
   function enquiryById(id){return state.enquiries.find(e=>String(e.id)===String(id));}
   // Types are inferred from saved order_items; legacy orders need no migration.
-  const ORDER_TYPE_LABELS={designer:'01 Customize Your Apparel',catalogue:'Custom Catalogue',uniform:'Uniform',team:'Team Customisable',ready:'Ready Made',mixed:'Mixed Orders',enquiries:'Enquiries'};
+  const ORDER_TYPE_LABELS={designer:'01 Customize Your Apparel',catalogue:'Custom Catalogue',uniform:'Uniform',idCard:'ID Card',team:'Team Customisable',ready:'Ready Made',mixed:'Mixed Orders',enquiries:'Enquiries'};
   const isNewOrder=o=>['confirmed','new','pending'].includes(String(o?.status||'Confirmed').toLowerCase())&&!isCatalogEnquiryOrder(o);
   function orderTypeKeys(o){
     if(isCatalogEnquiryOrder(o))return ['enquiries'];
     const keys=new Set();
     for(const line of orderLines(o.id)){
-      if(line.item_type==='custom_design')keys.add('designer');
+      if(line.design_json?.kind==='id_card_order')keys.add('idCard');
+      else if(line.item_type==='custom_design')keys.add('designer');
       else if(line.item_type==='uniform_order'){const d=line.design_json||{};keys.add(d.catalogueSection==='ready'?'ready':d.categoryMode==='uniform'||(!d.categoryMode&&/uniform/i.test(d.categoryName||''))?'uniform':'catalogue');}
       else if(line.item_type==='printable_order')keys.add('catalogue');
       else if(line.item_type==='team_design')keys.add('team');
@@ -1277,7 +1278,7 @@
     const rows=stockRows().filter(r=>!q||[r.name,r.code,r.itemBarcode,r.variantBarcode,r.option,r.category,r.subcategory].join(' ').toLowerCase().includes(q));
     return '<section class="clean-card"><div class="panel-head"><div><p class="tag">LIVE INVENTORY</p><h1>Stock desk</h1><p>Admin adjustments are written to stock movement history.</p></div></div><div class="list-controls"><input id="stockSearch" type="search" value="'+esc(state.query)+'" placeholder="Search name, code, barcode, colour or size"></div><div class="stock-table"><div class="stock-row head"><span>Item</span><span>Option</span><span>Stock</span><span>Adjust</span></div>'+rows.map(r=>'<div class="stock-row"><span><b>'+esc(r.name)+'</b><small>'+esc([r.code,r.variantBarcode||r.itemBarcode].filter(Boolean).join(' · '))+'</small></span><span>'+esc(r.option)+'</span><strong class="'+(!r.unlimited&&r.stock<=5?'low':'')+'">'+(r.unlimited?'Unlimited':r.stock)+'</strong><span class="stock-adjust">'+(r.unlimited?'<small>Stock not tracked</small>':'<input type="number" min="1" value="1" data-stock-amount="'+esc(r.id)+'"><button data-stock-change="'+esc(r.id)+'" data-kind="'+r.kind+'" data-sign="1">+</button><button data-stock-change="'+esc(r.id)+'" data-kind="'+r.kind+'" data-sign="-1">−</button>')+'</span></div>').join('')+'</div></section>';
   }
-  function orderLines(id){return state.orderItems.filter(i=>i.order_id===id);}
+  function orderLines(id){return (state.view==='idCardOrders'?state.idCardOrderItems:state.orderItems).filter(i=>String(i.order_id)===String(id));}
   function teamOrderLineByIds(orderId,lineId){return {order:state.orders.find(o=>String(o.id)===String(orderId)),line:state.orderItems.find(i=>String(i.id)===String(lineId)&&String(i.order_id)===String(orderId))};}
   async function downloadTeamOrderPdf(orderId,lineId){
     const {order:o,line:l}=teamOrderLineByIds(orderId,lineId);if(!o||!l)throw new Error('Team order not found.');
@@ -1317,6 +1318,160 @@
     if(!o)return'';const statuses=['Confirmed','Processing','Ready','Dispatched','Completed','Cancelled'],lines=orderLines(o.id);
     return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet order-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ORDER #'+esc(o.order_code)+' · '+esc(orderTypeLabel(o))+'</span><h2>'+esc(o.customer_name||o.business||'Customer')+'</h2><small>'+esc(o.phone||'')+' · '+esc(new Date(o.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-order-pdf="'+esc(o.id)+'">'+I('download')+' PDF</button><button type="button" data-order-share-pdf="'+esc(o.id)+'">'+I('share')+' Share PDF</button><button type="button" data-order-share-quotation="'+esc(o.id)+'">'+I('share')+' Share Quotation</button><button type="button" data-order-json="'+esc(o.id)+'">'+I('download')+' Full details</button><button type="button" data-order-files="'+esc(o.id)+'">'+I('download')+' All files</button></div><div class="portal-detail-body"><div class="order-detail-customer"><span><b>Account owner</b>'+esc((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.name||o.metadata?.account?.name||o.customer_name||'—')+'</span><span><b>Account phone</b>'+orderPhoneContact((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.phone||o.metadata?.account?.phone||o.phone,'Account phone')+'</span><span><b>Delivery recipient</b>'+esc(o.metadata?.deliveryRecipient?.name||o.customer_name||'—')+'</span><span><b>Delivery phone</b>'+orderPhoneContact(o.metadata?.deliveryRecipient?.phone||o.phone,'Delivery phone')+'</span><span><b>Delivery address</b>'+esc(o.metadata?.deliveryRecipient?.address||o.address||'—')+'</span><span><b>Total</b>'+money(o.total||0)+'</span>'+(o.metadata?.redeem?.code?'<span><b>Redeem</b>'+esc(o.metadata.redeem.code)+' · −'+money(o.metadata.redeem.discount||0)+'</span>':'')+(o.metadata?.remarks?'<span class="order-remarks"><b>Remarks</b>'+esc(o.metadata.remarks)+'</span>':'')+'<span><b>Delivery</b>'+esc(o.delivery||'—')+'</span><span><b>Payment</b>'+esc(o.payment||'—')+'</span><span><b>Address</b>'+esc(o.address||'—')+'</span><div class="order-expected-delivery"><label><b>Expected delivery date</b><input type="date" data-expected-date-input="'+esc(o.id)+'" value="'+esc(o.metadata?.expected_delivery_date||'')+'" disabled></label><button type="button" data-order-delivery-save="'+esc(o.id)+'">Edit</button></div><label><b>Status</b><select data-order-status="'+esc(o.id)+'">'+statuses.map(s=>'<option '+(o.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label></div><div class="order-detail-lines">'+lines.map(l=>'<article class="order-detail-line"><div class="order-detail-line-head">'+(savedOrderItemImage(l)?'<img class="historical-order-line-image" src="'+esc(savedOrderItemImage(l))+'" alt="Ordered item photo" loading="lazy">':'')+'<div><b>'+esc(l.item_name)+'</b><small>'+esc([l.item_code,l.color,l.size,orderLineLabel(l)].filter(Boolean).join(' · '))+'</small></div><span>× '+Number(l.qty||1)+'</span><strong>'+money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))+'</strong></div>'+customOrderDesignHtml(l,o)+'</article>').join('')+'</div><details class="order-design-raw"><summary>Full order data</summary><pre>'+esc(JSON.stringify(orderExportObject(o),null,2))+'</pre></details></div></section></div>';
   }
+  // A separate admin-only inbox reads confirmed order lines from the database,
+  // rather than the recent-order feed or any customer's unsubmitted draft.
+  const isIdCardOrderLine=line=>line?.design_json?.kind==='id_card_order';
+  function idCardOrderItemKey(line){
+    const d=line.design_json||{};
+    return d.itemId?'id:'+String(d.itemId):'legacy:'+String(line.item_code||d.itemTitle||line.item_name||'ID Card');
+  }
+  function idCardOrderItemTitle(line){
+    const d=line.design_json||{},current=state.customCatalogItems.find(i=>String(i.id)===String(d.itemId));
+    return String(current?.title||d.itemTitle||line.item_name||'ID Card');
+  }
+  function idCardOrderGroups(){
+    const groups=new Map();
+    for(const line of state.idCardOrderItems){
+      const key=idCardOrderItemKey(line);
+      if(!groups.has(key))groups.set(key,{key,title:idCardOrderItemTitle(line),code:line.item_code||'',orderIds:new Set(),cards:0});
+      const g=groups.get(key);g.orderIds.add(String(line.order_id));g.cards+=Number(line.qty||0);
+    }
+    return [...groups.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.code.localeCompare(b.code)||a.key.localeCompare(b.key));
+  }
+  function idCardOrderSelection(filter=state.idCardOrderFilter){
+    const byOrder=new Map();
+    for(const line of state.idCardOrderItems){
+      if(filter!=='All'&&idCardOrderItemKey(line)!==filter)continue;
+      const id=String(line.order_id);if(!byOrder.has(id))byOrder.set(id,[]);byOrder.get(id).push(line);
+    }
+    return state.idCardOrders.flatMap(order=>{const lines=byOrder.get(String(order.id));return lines?.length?[{order,lines}]:[];});
+  }
+  function idCardOrdersView(){
+    const groups=idCardOrderGroups(),selection=idCardOrderSelection(),cards=selection.reduce((sum,r)=>sum+r.lines.reduce((n,l)=>n+Number(l.qty||0),0),0);
+    const busy=state.idCardOrdersLoading,ready=state.idCardOrdersLoaded&&!state.idCardOrdersError;
+    const items=selection.map(({order:o,lines})=>{
+      const pieces=lines.reduce((n,l)=>n+Number(l.qty||0),0),total=lines.reduce((n,l)=>n+Number(l.unit_price||0)*Number(l.qty||0),0);
+      return '<article class="portal-summary-card order-inbox-card" data-open-order="'+esc(o.id)+'"><div class="summary-main"><span>#'+esc(o.order_code||o.id)+' · ID Card</span><b>'+esc(o.customer_name||o.business||'Customer')+'</b><small>'+esc(o.phone||'')+'</small><div class="id-card-order-line-names">'+lines.map(l=>'<small>'+esc(l.design_json?.itemTitle||l.item_name||'ID Card')+' · '+esc(l.design_json?.variantName||'Variant')+' × '+Number(l.qty||0)+'</small>').join('')+'</div></div><div class="summary-meta"><b>'+pieces+' card'+(pieces===1?'':'s')+'</b><small>'+esc(new Date(o.created_at).toLocaleString())+'</small></div><div class="summary-status"><b>'+money(total)+'</b><span>'+esc(o.status||'Confirmed')+'</span></div><button type="button" class="summary-open" data-open-order="'+esc(o.id)+'">View details</button></article>';
+    }).join('');
+    return '<section class="clean-card compact-portal-section unified-order-inbox id-card-orders-inbox"><div class="panel-head"><div><p class="tag">ID CARD PRODUCTION</p><h1>ID Card Orders</h1><p>All received ID card orders, grouped and exportable by catalogue item.</p></div><button class="ghost-btn" data-action="refresh-data" '+(busy?'disabled':'')+'>Refresh</button></div><div class="id-card-order-toolbar"><label><span>Filter by item</span><select id="idCardOrderFilter" '+(!ready?'disabled':'')+'><option value="All">All ID card items</option>'+groups.map(g=>'<option value="'+esc(g.key)+'" '+(state.idCardOrderFilter===g.key?'selected':'')+'>'+esc(g.title+(g.code?' · '+g.code:'')+' ('+g.orderIds.size+' orders)')+'</option>').join('')+'</select></label><button type="button" class="submit-small" data-action="download-id-card-orders" '+(!ready||busy||!selection.length||state.idCardExportBusy?'disabled':'')+'>'+I('download')+' '+(state.idCardExportBusy?'Preparing ZIP…':'Download '+(state.idCardOrderFilter==='All'?'all ID card orders':'item orders')+' (ZIP)')+'</button></div><p class="id-card-order-count" aria-live="polite">'+(ready?selection.length+' order'+(selection.length===1?'':'s')+' · '+cards+' card'+(cards===1?'':'s'):'')+'</p>'+(state.idCardOrdersError?'<div class="portal-error" role="alert">Could not load all ID card orders: '+esc(state.idCardOrdersError)+'. Refresh to retry.</div>':!state.idCardOrdersLoaded?adminLoader('Loading ID card orders'):'<div class="portal-summary-list">'+(items||'<div class="empty-admin">No ID card orders for this item yet.</div>')+'</div>')+'</section>'+orderDetailModal(orderById(state.detailOrderId));
+  }
+  let idCardLoadPromise=null;
+  function loadIdCardOrders(silent=false){
+    if(requested!=='admin'||state.profile?.role!=='admin')return Promise.resolve();
+    if(idCardLoadPromise)return idCardLoadPromise;
+    const owner=state.profile;
+    state.idCardOrdersLoading=true;state.idCardOrdersError='';
+    if(!silent&&state.view==='idCardOrders')render();
+    const job=(async()=>{
+      try{
+        const client=sb(),lines=[],pageSize=500;
+        // UUID keyset pagination: no recent-order limit or offset drift.
+        let lastId='';
+        while(true){
+          let query=client.from('order_items').select('*').eq('design_json->>kind','id_card_order').order('id',{ascending:true}).limit(pageSize);
+          if(lastId)query=query.gt('id',lastId);
+          const result=await query;if(result.error)throw result.error;
+          const page=result.data||[];lines.push(...page.filter(isIdCardOrderLine));
+          if(page.length<pageSize)break;
+          const nextId=String(page[page.length-1].id);if(nextId===lastId)throw new Error('Order pagination did not advance.');lastId=nextId;
+        }
+        const orders=[],ids=[...new Set(lines.map(l=>String(l.order_id)))];
+        for(let i=0;i<ids.length;i+=100){
+          const result=await client.from('orders').select('*').in('id',ids.slice(i,i+100));
+          if(result.error)throw result.error;
+          orders.push(...(result.data||[]).filter(o=>!o.metadata?.unit_transfer&&!isCatalogEnquiryOrder(o)));
+        }
+        if(state.profile!==owner)return;
+        const valid=new Set(orders.map(o=>String(o.id)));
+        state.idCardOrders=orders.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+        state.idCardOrderItems=lines.filter(l=>valid.has(String(l.order_id)));
+        state.idCardOrdersLoaded=true;
+        if(state.idCardOrderFilter!=='All'&&!idCardOrderGroups().some(g=>g.key===state.idCardOrderFilter))state.idCardOrderFilter='All';
+      }catch(err){if(state.profile===owner)state.idCardOrdersError=err.message||String(err);}
+      finally{if(state.profile===owner){state.idCardOrdersLoading=false;if(state.view==='idCardOrders'&&(!silent||!state.detailOrderId))render();}}
+    })();
+    idCardLoadPromise=job;
+    return job.finally(()=>{if(idCardLoadPromise===job)idCardLoadPromise=null;});
+  }
+  function clearIdCardOrderInbox(){
+    idCardLoadPromise=null;
+    Object.assign(state,{idCardOrders:[],idCardOrderItems:[],idCardOrdersLoaded:false,idCardOrdersLoading:false,idCardOrdersError:'',idCardOrderFilter:'All',idCardExportBusy:false});
+  }
+  function idCardExportCsv(rows){
+    const cell=v=>{const value=String(v??'');return '"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';};
+    return '\ufeff'+rows.map(row=>row.map(cell).join(',')).join('\r\n');
+  }
+  function idCardOrderExportRow(o,l){
+    const d=l.design_json||{},m=o.metadata||{},recipient=m.deliveryRecipient||{},account=m.account||{};
+    return [o.order_code||o.id,o.id,l.id,o.created_at,o.status,d.itemId||'',l.item_code,d.itemTitle||l.item_name,d.variantId||'',d.variantName||'',Number(l.qty||0),Number(l.unit_price||0),Number(l.qty||0)*Number(l.unit_price||0),account.name||o.customer_name,account.phone||o.phone,recipient.name||o.customer_name,recipient.phone||o.phone,recipient.address||o.address,o.business,o.delivery,o.payment,m.remarks||'',m.redeem?.code||'',m.redeem?.discount??'',o.total];
+  }
+  async function buildIdCardOrdersZip(selection,owner=state.profile){
+    if(!window.JSZip)throw new Error('Download tool did not load. Refresh and try again.');
+    const zip=new window.JSZip(),items=new Map(),warnings=[];
+    for(const {order,lines} of selection)for(const line of lines){
+      const key=idCardOrderItemKey(line);
+      if(!items.has(key))items.set(key,{title:idCardOrderItemTitle(line),records:[]});
+      items.get(key).records.push({order,line});
+    }
+    const orderHeaders=['Order code','Order ID','Line ID','Ordered at','Status','Item ID','Item code','Item name','Variant ID','Variant','Cards','Unit price','Item amount','Account name','Account phone','Delivery recipient','Delivery phone','Delivery address','Business / institution','Delivery method','Payment method','Remarks','Redeem code','Order discount','Full order total'];
+    let itemNo=0;
+    for(const [,group] of items){
+      const folder=zip.folder(String(++itemNo).padStart(2,'0')+'-'+safeFileName(group.title)),orders=[orderHeaders],columns=new Map(),cardRows=[],byOrder=new Map();
+      // Different variants/historical forms may have different fields.
+      for(const {line} of group.records)for(const f of line.design_json?.idCardFields||[]){
+        const key=JSON.stringify([String(f.id),String(f.title||f.id),String(f.type||'text')]);
+        if(!columns.has(key))columns.set(key,String(f.title||f.id));
+      }
+      for(const {order:o,line:l} of group.records){
+        if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
+        const d=l.design_json||{},fields=d.idCardFields||[],rows=d.idCardEntries||[];
+        const csvRow=idCardOrderExportRow(o,l);orders.push(csvRow);
+        const orderDir='orders/'+safeFileName(o.order_code||o.id)+'-'+safeFileName(o.id);
+        if(!byOrder.has(o.id))byOrder.set(o.id,{order:o,dir:orderDir,lines:[]});
+        byOrder.get(o.id).lines.push(l);
+        const lineDir=orderDir+'/line-'+safeFileName(l.id),localRows=[['Card',...fields.map(f=>f.title||f.id)]];
+        for(const [index,row] of rows.entries()){
+          const values=new Map(),localValues=[];
+          for(const [fieldIndex,f] of fields.entries()){
+            const key=JSON.stringify([String(f.id),String(f.title||f.id),String(f.type||'text')]);let value=row[f.id]??'',localValue=value;
+            if(f.type==='image'&&value){
+              const photoBase='card-'+String(index+1).padStart(3,'0')+'-field-'+(fieldIndex+1);
+              try{
+                const blob=await sourceBlob(value);
+                if(state.profile!==owner)throw new Error('Admin session changed.');
+                const ext=blob.type==='image/png'?'png':blob.type==='image/webp'?'webp':blob.type==='image/jpeg'?'jpg':'bin';
+                const name=photoBase+'.'+ext;folder.file(lineDir+'/'+name,blob);value=lineDir+'/'+name;localValue=name;
+              }catch(err){warnings.push(String(o.order_code||o.id)+' / '+String(l.item_name)+' / card '+(index+1)+' / '+String(f.title||f.id)+': '+(err.message||'Photo unavailable'));value=localValue='[PHOTO UNAVAILABLE]';}
+            }
+            values.set(key,value);localValues.push(localValue);
+          }
+          cardRows.push({base:[...csvRow,index+1],values});localRows.push([index+1,...localValues]);
+        }
+        folder.file(lineDir+'/card-details.csv',idCardExportCsv(localRows));
+      }
+      const keys=[...columns.keys()],titles=[...columns.values()],headerNames=titles.map((title,i)=>titles.filter(t=>t===title).length>1?title+' ['+(i+1)+']':title);
+      folder.file('orders.csv',idCardExportCsv(orders));
+      folder.file('cards.csv',idCardExportCsv([[...orderHeaders,'Card',...headerNames],...cardRows.map(r=>[...r.base,...keys.map(key=>r.values.get(key)??'')])]));
+      for(const {order,dir,lines} of byOrder.values())folder.file(dir+'/order-details.json',JSON.stringify({...order,order_items:lines},null,2));
+    }
+    zip.file('READ-ME.txt','Private customer ID card production data. Each item folder contains orders.csv (one row per ordered variant), cards.csv (one row for every submitted card), and per-order JSON, individual card CSVs and uploaded photos. Card photo paths in cards.csv are relative to the item folder. The item amount is before any order-level discount; full order total may include other items. Keep this archive private.');
+    if(warnings.length)zip.file('MISSING-PHOTOS.txt',warnings.join('\r\n'));
+    if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
+    return {zip,missing:warnings.length};
+  }
+  async function downloadIdCardOrders(){
+    if(requested!=='admin'||state.profile?.role!=='admin'||state.idCardExportBusy||!state.idCardOrdersLoaded||state.idCardOrdersError||state.idCardOrdersLoading)return;
+    const selected=idCardOrderSelection(),owner=state.profile;if(!selected.length)return;
+    const title=state.idCardOrderFilter==='All'?'all-items':idCardOrderGroups().find(g=>g.key===state.idCardOrderFilter)?.title||'item';
+    state.idCardExportBusy=true;render();
+    try{
+      const {zip,missing}=await buildIdCardOrdersZip(selected,owner),blob=await zip.generateAsync({type:'blob'});
+      if(state.profile!==owner)return;
+      downloadBlob(blob,'id-card-orders-'+safeFileName(title)+'-'+new Date().toISOString().slice(0,10)+'.zip');
+      notify(missing?'Downloaded with '+missing+' unavailable photo(s). See MISSING-PHOTOS.txt.':'ID card orders downloaded.');
+    }catch(err){if(state.profile===owner)notify(err.message||'Could not download ID card orders.');}
+    finally{if(state.profile===owner){state.idCardExportBusy=false;if(state.view==='idCardOrders')render();}}
+  }
   function ordersView(){
     // Unified order inbox: designer, catalogue and team orders plus customer enquiries.
     const allOrders=state.orders.filter(o=>!isCatalogEnquiryOrder(o));
@@ -1326,9 +1481,9 @@
     const fresh=allOrders.filter(isNewOrder);
     const filter=state.orderFilter||'All',status=state.orderStatusFilter||'All';
     const q=String(state.orderQuery||'').trim().toLowerCase();
-    const categoryDefs=[['All','All'],['New','New Orders'],['designer','01 Customize Your Apparel'],['catalogue','Custom Catalogue'],['uniform','Uniform'],['team','Team Customisable'],['ready','Ready Made'],['enquiries','Enquiries']];
+    const categoryDefs=[['All','All'],['New','New Orders'],['designer','01 Customize Your Apparel'],['catalogue','Custom Catalogue'],['uniform','Uniform'],['idCard','ID Card'],['team','Team Customisable'],['ready','Ready Made'],['enquiries','Enquiries']];
     if(allOrders.some(o=>orderTypeKey(o)==='mixed'))categoryDefs.splice(categoryDefs.length-1,0,['mixed','Mixed Orders']);
-    const counts={All:allOrders.length+standaloneEnquiries.length,New:fresh.length,designer:0,catalogue:0,uniform:0,team:0,ready:0,mixed:0,enquiries:allEnquiries.length};
+    const counts={All:allOrders.length+standaloneEnquiries.length,New:fresh.length,designer:0,catalogue:0,uniform:0,idCard:0,team:0,ready:0,mixed:0,enquiries:allEnquiries.length};
     allOrders.forEach(o=>{orderTypeKeys(o).forEach(k=>counts[k]=(counts[k]||0)+1);if(orderTypeKey(o)==='mixed')counts.mixed++;});
     const queryOrder=o=>[o.order_code,o.customer_name,o.phone,o.business,o.address,orderTypeLabel(o),...orderLines(o.id).map(l=>[l.item_name,l.item_code,l.item_type].join(' '))].join(' ').toLowerCase().includes(q);
     const queryEnquiry=e=>[e.id,e.customers?.name,e.customers?.phone,e.payload?.itemTitle,e.payload?.categoryName,e.payload?.title,JSON.stringify(e.payload||{})].join(' ').toLowerCase().includes(q);
@@ -1544,12 +1699,14 @@
     root.querySelectorAll('[data-item-move]').forEach(b=>b.addEventListener('click',()=>moveItem(b.dataset.id,b.dataset.itemMove)));
     root.querySelector('[data-separate-variants]')?.addEventListener('change',async e=>{const files=[...e.target.files||[]];if(!files.length)return;syncCustomItemEditor();const editor=state.customItemEditor,cfg=uniformConfig(editor);e.target.disabled=true;let count=0;try{for(const file of files){const url=await B.uploadImage(file,'custom-catalog/variants'),id='custom-'+crypto.randomUUID(),base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim()||'Variant';let name=base,n=2;while(uniformAllVariants(cfg).some(v=>v.name.toLowerCase()===name.toLowerCase()))name=base+' '+n++;cfg.top.push({...defaultUniformVariant(id,name),enabled:true,images:[url]});cfg.variant_order.push(id);count++;applyUniformConfig(editor,cfg);}notify(count+' variants added. Set sizes and stock, then save.');}catch(err){notify(count+' variants added. '+(err.message||'Upload failed; retry remaining images.'));}finally{render();}});
 
-    root.querySelector('#portalLogin')?.addEventListener('submit',async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"]');if(button.disabled)return;button.disabled=true;button.textContent='Signing in…';state.error='';const fd=new FormData(e.currentTarget);try{state.profile=await B.staffSignIn(fd.get('username'),fd.get('password'));if(!roleOkay()){render();return;}await loadAll();}catch(err){state.error=err.message||'Login failed';render();}});
-    root.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>{state.view=x.dataset.view;state.menu=false;state.editor=null;state.customItemEditor=null;state.customCatalogCategoryOpen='';state.customCatalogCategorySettings='';state.categoryEditor=null;state.customCategoryEditor=null;state.detailOrderId='';state.detailEnquiryId='';state.query='';render();if(state.view==='customers')void loadCustomerDirectory();if(state.view==='categories'&&requested==='admin')void refreshCategoryAudience();if(state.view==='accounts')void refreshCustomerLogins().then(()=>{if(state.view==='accounts')render();});else state.newCustomerLoginId='';window.scrollTo(0,0);}));
+    root.querySelector('#portalLogin')?.addEventListener('submit',async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"]');if(button.disabled)return;button.disabled=true;button.textContent='Signing in…';state.error='';const fd=new FormData(e.currentTarget);try{state.profile=await B.staffSignIn(fd.get('username'),fd.get('password'));if(!roleOkay()){render();return;}await loadAll();if(state.view==='idCardOrders')void loadIdCardOrders();}catch(err){state.error=err.message||'Login failed';render();}});
+    root.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>{state.view=x.dataset.view;state.menu=false;state.editor=null;state.customItemEditor=null;state.customCatalogCategoryOpen='';state.customCatalogCategorySettings='';state.categoryEditor=null;state.customCategoryEditor=null;state.detailOrderId='';state.detailEnquiryId='';state.query='';render();if(state.view==='idCardOrders')void loadIdCardOrders();if(state.view==='customers')void loadCustomerDirectory();if(state.view==='categories'&&requested==='admin')void refreshCategoryAudience();if(state.view==='accounts')void refreshCustomerLogins().then(()=>{if(state.view==='accounts')render();});else state.newCustomerLoginId='';window.scrollTo(0,0);}));
     root.querySelector('[data-action="menu"]')?.addEventListener('click',()=>{state.menu=!state.menu;render();});
-    root.querySelectorAll('[data-action="logout"]').forEach(x=>x.addEventListener('click',async()=>{await B.staffSignOut();state.profile=null;render();}));
+    root.querySelectorAll('[data-action="logout"]').forEach(x=>x.addEventListener('click',async()=>{await B.staffSignOut();state.profile=null;clearIdCardOrderInbox();render();}));
+    root.querySelector('#idCardOrderFilter')?.addEventListener('change',e=>{state.idCardOrderFilter=e.target.value;state.detailOrderId='';render();});
+    root.querySelector('[data-action="download-id-card-orders"]')?.addEventListener('click',()=>void downloadIdCardOrders());
     root.querySelector('[data-action="open-store"]')?.addEventListener('click',()=>location.href='index.html');
-    root.querySelectorAll('[data-action="refresh-data"]').forEach(x=>x.addEventListener('click',()=>state.view==='customers'?loadCustomerDirectory(true):loadAll(false)));root.querySelector('[data-action="customer-refresh"]')?.addEventListener('click',()=>loadCustomerDirectory(true));
+    root.querySelectorAll('[data-action="refresh-data"]').forEach(x=>x.addEventListener('click',()=>state.view==='idCardOrders'?loadIdCardOrders():state.view==='customers'?loadCustomerDirectory(true):loadAll(false)));root.querySelector('[data-action="customer-refresh"]')?.addEventListener('click',()=>loadCustomerDirectory(true));
     root.querySelector('#newRedeemCode')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;const fd=new FormData(form),code=String(fd.get('code')||'').trim().toUpperCase(),amount=Number(fd.get('amount')),min_order_total=Number(fd.get('min_order_total')||0),max_uses=fd.get('max_uses')?Number(fd.get('max_uses')):null,expires_at=fd.get('expires_at')?new Date(fd.get('expires_at')).toISOString():null;if(!/^[A-Z0-9_-]{3,32}$/.test(code)||!(amount>0)){notify('Enter a valid code and discount.');return;}const button=form.querySelector('[type=submit]');button.disabled=true;try{const q=await sb().from('redeem_codes').insert({code,amount,min_order_total,max_uses,expires_at,active:true});if(q.error)throw q.error;const list=await sb().from('redeem_codes').select('*').order('created_at',{ascending:false});if(list.error)throw list.error;state.redeemCodes=list.data||[];render();notify('Redeem code created.');}catch(err){button.disabled=false;notify(err.message||'Could not create code. Run v164 SQL first.');}});
     root.querySelectorAll('[data-redeem-edit]').forEach(form=>form.addEventListener('submit',async e=>{e.preventDefault();if(!form.reportValidity())return;const fd=new FormData(form),amount=Number(fd.get('amount')),min_order_total=Number(fd.get('min_order_total')||0),max_uses=fd.get('max_uses')?Number(fd.get('max_uses')):null,expires_at=fd.get('expires_at')?new Date(fd.get('expires_at')).toISOString():null,active=fd.get('active')==='on';if(!(amount>0)){notify('Enter a valid discount amount.');return;}const button=form.querySelector('[type=submit]');button.disabled=true;try{const q=await sb().from('redeem_codes').update({amount,min_order_total,max_uses,expires_at,active,updated_at:new Date().toISOString()}).eq('id',form.dataset.redeemEdit);if(q.error)throw q.error;const list=await sb().from('redeem_codes').select('*').order('created_at',{ascending:false});if(list.error)throw list.error;state.redeemCodes=list.data||[];render();notify('Redeem code saved.');}catch(err){button.disabled=false;notify(err.message||'Could not save code.');}}));
     root.querySelector('#designerPricingForm')?.addEventListener('submit',async e=>{e.preventDefault();if(requested!=='admin')return;const fd=new FormData(e.currentTarget),payload={id:1,updated_at:new Date().toISOString()};for(const [key,value] of fd.entries()){const n=Number(value);if(!Number.isFinite(n)||n<0){notify('Enter valid pricing values.');return;}payload[key]=n;}const t2=Number(payload.custom_qty_tier2_min),t3=Number(payload.custom_qty_tier3_min),t4=Number(payload.custom_qty_tier4_min);if(!(t2>=2&&t3>t2&&t4>t3)){notify('Quantity tier start values must increase in order.');return;}if(Number(payload.custom_large_print_threshold_pct)<1||Number(payload.custom_large_print_threshold_pct)>100){notify('Large print threshold must be between 1% and 100%.');return;}try{const r=await sb().from('store_settings').upsert(payload).select().single();if(r.error)throw r.error;await B.hydrate({force:true});state.settings=S.getSettings?.()||{};state.editSections['pricing-settings']=false;render();notify('Customizer pricing saved.');}catch(err){notify((err.message||'Could not save pricing')+' The required pricing columns are not installed in Supabase yet.');}});
@@ -1866,7 +2023,7 @@
       }catch(err){notify(err.message||'Could not save expected delivery date.');}
       finally{button.disabled=false;}
     }));
-    root.querySelectorAll('[data-order-status]').forEach(x=>x.addEventListener('change',async()=>{const previous=orderById(x.dataset.orderStatus)?.status||'Confirmed',next=x.value;x.disabled=true;try{const r=await sb().from('orders').update({status:next,updated_at:new Date().toISOString()}).eq('id',x.dataset.orderStatus).select('id,status,updated_at').single();if(r.error)throw r.error;const row=orderById(x.dataset.orderStatus);if(row){row.status=r.data.status;row.updated_at=r.data.updated_at;}
+    root.querySelectorAll('[data-order-status]').forEach(x=>x.addEventListener('change',async()=>{const previous=orderById(x.dataset.orderStatus)?.status||'Confirmed',next=x.value;x.disabled=true;try{const r=await sb().from('orders').update({status:next,updated_at:new Date().toISOString()}).eq('id',x.dataset.orderStatus).select('id,status,updated_at').single();if(r.error)throw r.error;for(const record of [...state.orders,...state.idCardOrders])if(String(record.id)===String(x.dataset.orderStatus)){record.status=r.data.status;record.updated_at=r.data.updated_at;}
       x.disabled=false;notify(next==='Cancelled'?'Order cancelled. Tracked stock restored.':'Order status updated.');
       // Do not trigger a full orders/catalogue reload here; periodic sync handles it.
       }catch(err){x.disabled=false;x.value=previous;notify(err.message||'Could not update order status.');}}));
@@ -1898,5 +2055,5 @@
     state.loading=false;if(state.profile&&roleOkay())await loadAll(true);else render();
   }
   init();
-  setInterval(()=>{const live=(requested==='admin'&&['dashboard','orders','carts','activity','stock','customisable','catalogEnquiries'].includes(state.view))||(requested==='staff'&&state.view==='stock');if(!document.hidden&&state.profile&&roleOkay()&&!state.loading&&!state.customItemEditor&&!state.editor&&!state.categoryEditor&&!state.customCategoryEditor&&live)loadAll(true,true);},60000);
+  setInterval(()=>{const live=(requested==='admin'&&['dashboard','orders','carts','activity','stock','customisable','catalogEnquiries'].includes(state.view))||(requested==='staff'&&state.view==='stock');if(!document.hidden&&state.profile&&roleOkay()&&state.view==='idCardOrders'&&!state.detailOrderId&&!state.idCardExportBusy){void loadIdCardOrders(true);return;}if(!document.hidden&&state.profile&&roleOkay()&&!state.loading&&!state.customItemEditor&&!state.editor&&!state.categoryEditor&&!state.customCategoryEditor&&live)loadAll(true,true);},60000);
 })();

@@ -1,5 +1,5 @@
 // One-Line app shell cache. Keep the root scope so already-installed apps update in place.
-const CACHE = 'one-line-catalogue-v238';
+const CACHE = 'one-line-catalogue-v239';
 const PAGES = [
   'index', 'admin', 'staff', 'management', 'b2b', 'print-guide',
   'custom-t-shirts-kerala', 'jersey-customisation-kerala', 'polo-t-shirts-malappuram',
@@ -17,8 +17,8 @@ const CORE = [
   '/assets/contact-support.webp', '/assets/bulk-enquiry-discount.png'
 ];
 const VERSIONED = [
-  '/css/admin.css?v=230', '/css/site.css?v=238', '/js/admin.js?v=231',
-  '/js/app.js?v=238', '/js/backend.js?v=231', '/js/bulk-quotation-pdf.js?v=237',
+  '/css/admin.css?v=239', '/css/site.css?v=239', '/js/admin.js?v=239',
+  '/js/app.js?v=239', '/js/backend.js?v=231', '/js/bulk-quotation-pdf.js?v=237',
   '/js/config.js?v=136', '/js/data.js?v=231', '/js/designer.js?v=173',
   '/js/msg91-widget.js?v=136', '/js/order-documents.js?v=215',
   '/js/order-pdf.js?v=214', '/js/pwa.js?v=236'
