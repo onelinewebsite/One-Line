@@ -4925,50 +4925,6 @@ h1,h2,h3{letter-spacing:-.035em!important}.eyebrow{letter-spacing:.12em!importan
 }
 
 
-/* ===== v66 mobile catalogue bulk-enquiry tile (v67 placement supersedes this) ===== */
-.custom-mobile-bulk-enquiry{display:none!important}
-
-/* ===== v67 mobile Custom Catalogue masonry promo placement ===== */
-.custom-idea-masonry{display:none}
-@media(max-width:760px){
-  .custom-idea-grid-desktop.has-mobile-masonry{display:none!important}
-  .custom-idea-masonry{
-    display:grid!important;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    gap:8px;
-    width:100%;
-    align-items:start;
-  }
-  .custom-idea-masonry-column{
-    display:flex;
-    flex-direction:column;
-    gap:8px;
-    min-width:0;
-  }
-  .custom-idea-masonry .custom-idea-card{
-    width:100%!important;
-    min-width:0!important;
-    margin:0!important;
-  }
-  .custom-idea-masonry .custom-mobile-bulk-enquiry{
-    display:block!important;
-    width:100%!important;
-    min-width:0!important;
-    margin:0!important;
-    padding:0!important;
-    background:transparent!important;
-  }
-  .custom-idea-masonry .custom-mobile-bulk-enquiry img{
-    display:block!important;
-    width:100%!important;
-    max-width:100%!important;
-    height:auto!important;
-    margin:0!important;
-    object-fit:contain!important;
-  }
-}
-
-
 /* ===== v69 customer history + flush mobile bottom navigation ===== */
 .customer-history-enquiry .customer-order-head{background:#f3edf5!important;color:#392e3d!important;border-bottom:1px solid #e2d8e5}
 .customer-history-enquiry .customer-order-head span{color:#7b6d7e!important}
@@ -6410,12 +6366,9 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
   .custom-idea-grid .custom-idea-card .product-info h3 {font-size:15px!important;}
 }
 @media (max-width:760px) {
-  .custom-idea-grid .custom-idea-card .product-info,
-  .custom-idea-masonry .custom-idea-card .product-info {padding:11px 11px 14px!important;}
-  .custom-idea-grid .custom-idea-card .product-info h3,
-  .custom-idea-masonry .custom-idea-card .product-info h3 {font-size:13px!important;}
-  .custom-idea-masonry {gap:7px!important;}
-  .custom-idea-masonry-column {gap:7px!important;}
+  .custom-idea-grid .custom-idea-card .product-info {padding:11px 11px 14px!important;}
+  .custom-idea-grid .custom-idea-card .product-info h3 {font-size:13px!important;}
+  .custom-idea-grid {gap:7px!important;}
 }
 
 /* v131: Desktop Uniform ordering must be in normal document flow and directly clickable. */
@@ -7540,8 +7493,8 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 .id-card-entries textarea{height:54px;resize:vertical;min-height:44px}
 .id-card-required-mark{color:#b32142}
 .id-card-photo-control{display:grid;gap:8px;min-width:0;align-items:start}
-.id-card-photo-preview{width:100%;max-width:128px;height:112px;display:grid;place-items:center;border-radius:7px;background:#f7f5f8;overflow:hidden}
-.id-card-photo-preview img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center;border:0}
+.id-card-photo-preview{width:100%;max-width:128px;height:128px;display:grid;place-items:center;border-radius:7px;background:#f7f5f8;overflow:hidden;min-width:0}
+.id-card-photo-preview img[data-id-card-uploaded-preview]{display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center;border:0;visibility:visible;opacity:1}
 .id-card-photo-actions{display:grid;gap:5px;min-width:0;align-content:center;justify-items:start}
 .id-card-photo-actions>button{line-height:1.4;text-align:left}
 .id-card-upload:has(input:disabled){opacity:.7;cursor:wait}
@@ -7606,7 +7559,7 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
   .id-card-entries input:not([type=file]),.id-card-entries textarea,.id-card-entries select{font-size:16px;min-height:44px}
   .id-card-entries textarea{height:72px}
   .id-card-photo-control.has-photo{grid-template-columns:minmax(76px,112px) minmax(0,1fr);align-items:center;gap:12px}
-  .id-card-photo-preview{height:120px;max-width:112px;width:100%}
+  .id-card-photo-preview{height:112px;max-width:112px;width:100%}
   .id-card-photo-actions{justify-items:start}
   .id-card-upload{min-height:42px}
   .id-card-form-footer .kids-uniform-order-total{font-size:12px!important}
@@ -7615,7 +7568,7 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 @media(max-width:360px){
   .id-card-entries .id-card-entry-row{padding:11px}
   .id-card-photo-control.has-photo{grid-template-columns:minmax(64px,88px) minmax(0,1fr);gap:8px}
-  .id-card-photo-preview{height:100px}
+  .id-card-photo-preview{height:88px}
 }
 .id-card-review{font-size:12px;margin:6px 0;max-width:100%;color:#46324d}
 .id-card-review summary{cursor:pointer;color:#681872;font-weight:600}

@@ -1,5 +1,5 @@
 // One-Line app shell cache. Keep the root scope so already-installed apps update in place.
-const CACHE = 'one-line-catalogue-v242';
+const CACHE = 'one-line-catalogue-v243';
 const PAGES = [
   'index', 'admin', 'staff', 'management', 'b2b', 'print-guide',
   'custom-t-shirts-kerala', 'jersey-customisation-kerala', 'polo-t-shirts-malappuram',
@@ -14,12 +14,12 @@ const CORE = [
   '/one-line-logo.webp', '/share-logo-white.png', '/share-logo-white-v166.png',
   '/favicon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest',
   '/assets/product-placeholder.svg', '/assets/category-placeholder.svg',
-  '/assets/contact-support.webp', '/assets/bulk-enquiry-discount.webp'
+  '/assets/contact-support.webp'
 ];
 const VERSIONED = [
-  '/css/admin.css?v=241', '/css/site.css?v=242', '/js/admin.js?v=241',
-  '/js/app.js?v=241', '/js/backend.js?v=241', '/js/bulk-quotation-pdf.js?v=237',
-  '/js/config.js?v=136', '/js/data.js?v=241', '/js/designer.js?v=173',
+  '/css/admin.css?v=241', '/css/site.css?v=243', '/js/admin.js?v=243',
+  '/js/app.js?v=243', '/js/backend.js?v=241', '/js/bulk-quotation-pdf.js?v=237',
+  '/js/config.js?v=136', '/js/data.js?v=243', '/js/designer.js?v=173',
   '/js/msg91-widget.js?v=136', '/js/order-documents.js?v=215',
   '/js/order-pdf.js?v=214', '/js/pwa.js?v=236'
 ];
