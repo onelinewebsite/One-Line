@@ -108,8 +108,8 @@ async function relatedImageCandidates(type,row,id,env){
       return uniq(cats.flatMap(r=>photos(r.image_url)));
     }
     if(type==='category'){
-      const rows=await readPublicRows('custom_catalog_items',{category_id:'eq.'+id,active:'eq.true'},'card_image_url,images,fabric_options',env,6);
-      return uniq(rows.flatMap(r=>imageCandidates('item',r)));
+      const rows=await readPublicRows('custom_catalog_items',{category_id:'eq.'+id,active:'eq.true',or:'(fabric_options->>id_card_link_only.is.null,fabric_options->>id_card_link_only.neq.true)'},'card_image_url,images,fabric_options',env,6);
+      return uniq(rows.filter(r=>r.fabric_options?.id_card_link_only!==true).flatMap(r=>imageCandidates('item',r)));
     }
     if(type==='retail-category'&&row.id){
       const rows=await readPublicRows('products',{category_id:'eq.'+row.id,active:'eq.true'},'card_image_url,images',env,6);
@@ -148,8 +148,9 @@ async function servePage(request,type,id,row,env){
   const meta=pageMeta(type,id,row,request.url);
   html=html.replace(/<meta property="og:type"[\s\S]*?(?=<meta name="theme-color")/i,meta+'\n  ');
   html=html.replace(/<title>[^<]*<\/title>/i,'<title>'+esc(row[TYPES[type].title]||'One-Line')+' | One-Line</title>');
+  if(type==='item'&&row.fabric_options?.id_card_link_only===true)html=html.replace(/<meta name="robots"[^>]*>/i,'<meta name="robots" content="noindex,nofollow">');
   // The app reads /share/item/... directly and renders it without a redirect document.
-  return new Response(html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public,max-age=0,s-maxage=120','X-Robots-Tag':'noindex,follow','X-Content-Type-Options':'nosniff'}});
+  return new Response(html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public,max-age=0,s-maxage=120','X-Robots-Tag':type==='item'&&row.fabric_options?.id_card_link_only===true?'noindex,nofollow':'noindex,follow','X-Content-Type-Options':'nosniff'}});
 }
 function contentType(bytes,header){
   const b=new Uint8Array(bytes);

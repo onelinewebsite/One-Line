@@ -226,8 +226,40 @@
   function idCardTemplate(item){return idCardFields(item?.fabric_options?.id_card_fields);}
   function idCardVariantFields(item,id){const entries=item?.fabric_options?.id_card_variant_fields||{};return Object.hasOwn(entries,String(id))&&Array.isArray(entries[id])?idCardFields(entries[id]):idCardTemplate(item);}
   function idCardRate(item,variant){for(const value of [variant?.rate,item?.rate])if(value!==undefined&&value!==null&&value!==''&&Number.isFinite(Number(value))&&Number(value)>=0)return Number(value);return null;}
+  function idCardLinkOnly(item){return item?.fabric_options?.id_card_link_only===true;}
+  // Use the submitted person name; the private bucket keeps opaque UUIDs.
+  function idCardPersonName(fields,row,index=0){
+    const nonImage=(fields||[]).filter(f=>f.type!=='image');
+    const value=f=>String(row?.[f.id]??'').trim();
+    const title=f=>String(f.title||'').normalize('NFC').toLowerCase().replace(/[_-]/g,' ').trim();
+    const exact=nonImage.find(f=>/^(?:name|full name|person name|student name|employee name|staff name|customer name|holder name|cardholder name|പേര്|പേരു)$/.test(title(f))&&value(f));
+    const named=nonImage.find(f=>(/\bname\b|പേര്|പേരു/.test(title(f))||String(f.id).toLowerCase()==='name')&&!/\b(?:father|mother|parent|guardian|school|company|institution|organization|organisation|department|branch|college|emergency)\b/.test(title(f))&&value(f));
+    const first=nonImage.find(f=>value(f));
+    return (exact||named||first)?value(exact||named||first):'Card '+(index+1);
+  }
+  function idCardSafePhotoBase(value,fallback='Card'){
+    let out=String(value||'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
+    out=Array.from(out).slice(0,50).join('').replace(/[. ]+$/g,'');
+    if(/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(out))out='_'+out;
+    return out||fallback;
+  }
+  function idCardPhotoFileNames(fields,rows){
+    const used=new Set();
+    return (rows||[]).map((row,i)=>{
+      const person=idCardSafePhotoBase(idCardPersonName(fields,row,i),'Card '+(i+1)),names=Object.create(null);let photoNo=0;
+      for(const f of fields||[]){
+        if(f.type!=='image'||!row[f.id])continue;
+        photoNo++;
+        const base=photoNo===1?person:person+' - '+Array.from(idCardSafePhotoBase(f.title,'Photo '+photoNo)).slice(0,12).join('');
+        let name=base,n=2;
+        while(used.has(name.toLocaleLowerCase()))name=base+' ('+(n++)+')';
+        used.add(name.toLocaleLowerCase());names[f.id]=name;
+      }
+      return names;
+    });
+  }
   function idCardPhotoRef(value){const m=typeof value==='string'&&value.match(/^id-card-photo:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.jpg)$/i);return m?m[1]:'';}
   function idCardPhoto(value){return typeof value==='string'&&value.length<=340000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(value);}
   function idCardFieldError(field,value){const title=field.title||'Field',v=String(value??'').trim();if(!v)return field.required?title+' is required.':'';if(field.type==='image')return idCardPhoto(v)?'':title+' needs a valid photo.';if(v.length>(field.type==='textarea'?1000:200))return title+' is too long.';if(field.type==='number'&&!/^-?\d+(?:\.\d+)?$/.test(v))return title+' must be a number.';if(field.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))return title+' must be a valid email.';if(field.type==='date'&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v))return title+' must be a valid date.';if(field.type==='select'&&!field.options.includes(v))return 'Choose a valid '+title+'.';return '';}
-  window.OneLineStore={ID_CARD_FIELD_TYPES,isIdCardCategory,idCardFields,idCardTemplate,idCardVariantFields,idCardRate,idCardPhoto,idCardPhotoRef,idCardFieldError,bulkVariants,cdnImageUrl,setCatalogueCache,getCatalogueRevision:()=>catalogueRevision,palette,onlineImages,seedCategories,seedProducts,seedOrders,deliveryDefaults,printDefaults,designerPricingDefaults,icon,money,esc,load,save,getProducts,getOrders,getCart,getCategories,getCustomCatalogCategories,getCustomCatalogItems,getCustomCatalogFabrics,getCustomSportswearFabrics,getCustomSportswearTypes,getCustomPrintTypes,getDelivery,getPrints,getSettings,customDesignPrice,isDarkColor,productOptions,productImageForColor,surfaceDesign,designedSurfaces,designPreview};
+  window.OneLineStore={ID_CARD_FIELD_TYPES,idCardLinkOnly,idCardPersonName,idCardPhotoFileNames,isIdCardCategory,idCardFields,idCardTemplate,idCardVariantFields,idCardRate,idCardPhoto,idCardPhotoRef,idCardFieldError,bulkVariants,cdnImageUrl,setCatalogueCache,getCatalogueRevision:()=>catalogueRevision,palette,onlineImages,seedCategories,seedProducts,seedOrders,deliveryDefaults,printDefaults,designerPricingDefaults,icon,money,esc,load,save,getProducts,getOrders,getCart,getCategories,getCustomCatalogCategories,getCustomCatalogItems,getCustomCatalogFabrics,getCustomSportswearFabrics,getCustomSportswearTypes,getCustomPrintTypes,getDelivery,getPrints,getSettings,customDesignPrice,isDarkColor,productOptions,productImageForColor,surfaceDesign,designedSurfaces,designPreview};
 })();

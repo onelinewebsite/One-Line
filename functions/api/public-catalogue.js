@@ -12,7 +12,8 @@ const ALLOWED_TABLES = new Set([
   'custom_print_types', 'catalogue_internal_details'
 ]);
 
-export async function onRequestGet({request, context}) {
+export async function onRequestGet(context) {
+  const {request}=context;
   const url = new URL(request.url);
   const table = String(url.searchParams.get('table') || '');
   const pageText = String(url.searchParams.get('page') || '');
@@ -21,14 +22,15 @@ export async function onRequestGet({request, context}) {
     return new Response('Invalid public catalogue request', {status:400, headers:{'Cache-Control':'no-store'}});
   }
   const cacheUrl = new URL('/api/public-catalogue', url.origin);
-  cacheUrl.search = new URLSearchParams({table,page:String(page)}).toString();
+  cacheUrl.search = new URLSearchParams({table,page:String(page),visibility:'241'}).toString();
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'});
   const cache = caches.default;
-  const cached = await cache.match(cacheKey);
+  let cached; try { cached = await cache.match(cacheKey); } catch (_) {}
   if (cached) return cached;
   const upstream = new URL(SUPABASE_URL + '/rest/v1/' + table);
   upstream.searchParams.set('select',table==='catalogue_internal_details'?'item_id,detail_1,detail_2':'*');
   upstream.searchParams.set('order',(table==='catalogue_internal_details'?'item_id':'id')+'.asc');
+  if(table==='custom_catalog_items')upstream.searchParams.set('or','(fabric_options->>id_card_link_only.is.null,fabric_options->>id_card_link_only.neq.true)');
   upstream.searchParams.set('limit',String(PAGE_SIZE));
   upstream.searchParams.set('offset',String(page*PAGE_SIZE));
   let response;
@@ -49,6 +51,7 @@ export async function onRequestGet({request, context}) {
       'X-Content-Type-Options':'nosniff'
     }
   });
-  context.waitUntil(cache.put(cacheKey,result.clone()));
+  const copy=result.clone();
+  context.waitUntil(Promise.resolve().then(()=>cache.put(cacheKey,copy)).catch(()=>{}));
   return result;
 }

@@ -118,7 +118,7 @@
     if(!snapshot||!Array.isArray(snapshot.products)||!Array.isArray(snapshot.customItems))return false;
     // A previously cached catalogue must remain visible while network requests run.
     for(const [field,key] of PUBLIC_CACHE_FIELDS){if(!Array.isArray(snapshot[field]))continue;
-      if(field==='products'||field==='customItems')S.setCatalogueCache(key,snapshot[field]);
+      if(field==='products'||field==='customItems')S.setCatalogueCache(key,field==='customItems'?snapshot[field].filter(i=>!S.idCardLinkOnly(i)):snapshot[field]);
       else local(key,snapshot[field]);
     }
     snapshotSignature=JSON.stringify(PUBLIC_CACHE_FIELDS.map(([field])=>snapshot[field]||[]));
@@ -143,7 +143,11 @@
   async function directCataloguePage(sb,table,page,columns='*'){
     const orderBy=table==='catalogue_internal_details'?'item_id':'id';
     const from=page*CATALOGUE_PAGE_SIZE;
-    const res=await sb.from(table).select(columns).order(orderBy,{ascending:true}).range(from,from+CATALOGUE_PAGE_SIZE-1);
+    let query=sb.from(table).select(columns);
+    // The unlisted ID cards are fetched only from a direct item URL. Admin
+    // and management retain the complete catalogue for editing and orders.
+    if(table==='custom_catalog_items'&&!cataloguePortal())query=query.or('fabric_options->>id_card_link_only.is.null,fabric_options->>id_card_link_only.neq.true');
+    const res=await query.order(orderBy,{ascending:true}).range(from,from+CATALOGUE_PAGE_SIZE-1);
     if(res.error)throw res.error;
     return res.data||[];
   }
@@ -191,6 +195,15 @@
   async function hydrateFresh(){
     if(!configured())return{configured:false};
     const sb=supa();
+    const customQueries=()=>Promise.allSettled([
+        catalogueRows(sb,'custom_catalog_categories'),
+        catalogueRows(sb,'custom_catalog_items'),
+        catalogueRows(sb,'custom_catalog_fabrics'),
+        catalogueRows(sb,'custom_sportswear_fabrics'),
+        catalogueRows(sb,'custom_sportswear_types'),
+        catalogueRows(sb,'custom_print_types')
+      ]);
+    const customPromise=customQueries();
     const queries=await Promise.allSettled([
       catalogueRows(sb,'categories'),
       catalogueRows(sb,'subcategories'),
@@ -213,18 +226,11 @@
     // Never let an optional catalogue table break the existing storefront.
     let customCategories=[],customItems=[],customFabrics=[],customSportswearFabrics=[],customSportswearTypes=[],customPrintTypes=[],customSchemaReady=false,sportswearSchemaReady=false;
     try{
-      const cqSettled=await Promise.allSettled([
-        catalogueRows(sb,'custom_catalog_categories'),
-        catalogueRows(sb,'custom_catalog_items'),
-        catalogueRows(sb,'custom_catalog_fabrics'),
-        catalogueRows(sb,'custom_sportswear_fabrics'),
-        catalogueRows(sb,'custom_sportswear_types'),
-        catalogueRows(sb,'custom_print_types')
-      ]);
+      const cqSettled=await customPromise;
       const cq=cqSettled.map(q=>q.status==='fulfilled'?{data:q.value,error:null}:{data:null,error:q.reason});
       customSchemaReady=!cq[0].error&&!cq[1].error&&!cq[2].error;sportswearSchemaReady=!cq[3].error&&!cq[4].error;
       if(!cq[0].error&&!cq[1].error){
-        customCategories=cq[0].data||[];customItems=cq[1].data||[];
+        customCategories=cq[0].data||[];customItems=cq[1].data||[];if(!cataloguePortal())customItems=customItems.filter(i=>!S.idCardLinkOnly(i));
         // Optional public read of explicitly published details (Admin updates use separate, protected table).
         try{
           const publicDetails={data:await catalogueRows(sb,'catalogue_internal_details','item_id,detail_1,detail_2'),error:null};
@@ -355,15 +361,23 @@
   
   async function catalogueImage(file,folder){
     // Catalogue media only; original customer artwork and downloads remain untouched.
-    if(!/^(custom-catalog|catalog|categories|variants|products)(\/|$)/.test(folder)||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size<150000||!window.createImageBitmap)return file;
-    let bitmap;
+    if(!/^(custom-catalog|catalog|categories|variants|products)(\/|$)/.test(folder)||!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size<100000)return file;
+    let bitmap,objectUrl='';
     try{
-      bitmap=await createImageBitmap(file);const scale=Math.min(1,1400/Math.max(bitmap.width,bitmap.height));
-      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.85));
+      // createImageBitmap is fast; older mobile browsers can decode with Image.
+      try{if(window.createImageBitmap)bitmap=await createImageBitmap(file);}catch(_){}
+      if(!bitmap){objectUrl=URL.createObjectURL(file);bitmap=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectUrl;});}
+      const width=bitmap.naturalWidth||bitmap.width,height=bitmap.naturalHeight||bitmap.height;
+      const limit=/\/(?:card-images|categories)$/.test(folder)||folder==='categories'?960:1400,scale=Math.min(1,limit/Math.max(width,height));
+      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+      const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const encode=quality=>new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+      let blob=await encode(.87);
+      // Only very large results get the second compression pass; retain clarity
+      // for product detail and small lettering, never touch customer artwork.
+      if(blob?.size>350000){const smaller=await encode(.80);if(smaller?.type==='image/webp'&&smaller.size<blob.size)blob=smaller;}
       return blob&&blob.type==='image/webp'&&blob.size<file.size?new File([blob],file.name.replace(/\.[^.]+$/,'')+'.webp',{type:'image/webp'}):file;
-    }catch(_){return file;}finally{bitmap?.close?.();}
+    }catch(_){return file;}finally{bitmap?.close?.();if(objectUrl)URL.revokeObjectURL(objectUrl);}
   }
   async function uploadImage(file,folder='catalog'){
     const sb=supa();if(!sb)throw new Error('Supabase is not configured yet.');if(!file)return'';file=await catalogueImage(file,folder);const ext=(file.name.split('.').pop()||'webp').toLowerCase();const path=folder+'/'+crypto.randomUUID()+'.'+ext;const {error}=await sb.storage.from(C.STORAGE_BUCKET||'product-images').upload(path,file,{cacheControl:'31536000',upsert:false});if(error)throw error;return sb.storage.from(C.STORAGE_BUCKET||'product-images').getPublicUrl(path).data.publicUrl;
