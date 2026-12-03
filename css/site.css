@@ -7649,3 +7649,18 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 }
 @media(max-height:480px){.id-card-crop-workspace{justify-content:flex-start;overflow:auto}.id-card-crop-square{min-width:180px;flex-shrink:0}}
 .id-card-photo-filename{display:block;max-width:100%;font-size:10px!important;line-height:1.35;color:#6c5a72;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+
+/* Optional admin-controlled item badge: anchored to the image area, not its contents. */
+.detail-slider-frame{position:relative}
+.item-image-badge{
+  position:absolute;top:7px;right:7px;z-index:9;
+  max-width:calc(100% - 14px);box-sizing:border-box;
+  padding:5px 9px;border-radius:5px;background:#78128c;color:#fff;
+  font-size:11px;font-weight:700;line-height:1.25;text-align:right;
+  overflow-wrap:anywhere;pointer-events:none
+}
+.discount-tag + .item-image-badge{max-width:calc(100% - 62px)}
+.product-image-wrap > .item-image-badge + .card-share-button{top:auto;bottom:7px}
+@media(max-width:480px){
+  .item-image-badge{font-size:10px;padding:4px 7px}
+}
