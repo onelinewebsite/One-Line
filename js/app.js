@@ -64,6 +64,7 @@
     go('checkout');
   }
   const checkoutItems=()=>state.directOrderItem?[state.directOrderItem]:state.cart;
+  const isIdCardCheckout=(items=checkoutItems())=>items.length>0&&items.every(i=>i.itemType==='uniform_order'&&i.design?.kind==='id_card_order');
   const totalQty=(items=state.cart)=>items.reduce((n,x)=>n+(Array.isArray(x.bulkLines)?x.bulkLines.reduce((a,l)=>a+Number(l.qty||0),0):Number(x.qty||0)),0);
   const subtotal=(items=state.cart)=>items.reduce((n,x)=>n+(x.total!=null?Number(x.total||0):Number(x.price||0)*Number(x.qty||0)),0);
   const retailProducts=()=>[];
@@ -1437,10 +1438,10 @@
       if(btn.hasAttribute('data-id-card-remove')&&draft.rows.length>1){draft.rows.splice(Number(btn.dataset.idCardRemove),1);redraw();}
     });
   }
-  function idCardReadOnlyDetails(d){
+  function idCardReadOnlyDetails(d,expanded=false,offset=0){
     const fields=d.idCardFields||[],entries=d.idCardEntries||[];
     if(!fields.length||!entries.length)return '';
-    return '<details class="id-card-review"><summary>View card details ('+entries.length+')</summary><div class="id-card-review-list">'+entries.map((row,i)=>'<section><b>Card '+(i+1)+'</b><dl>'+fields.map(f=>'<div><dt>'+S.esc(f.title)+'</dt><dd>'+(f.type==='image'&&S.idCardPhoto(row[f.id])?'<img loading="lazy" src="'+S.esc(row[f.id])+'" alt="'+S.esc(f.title)+'">':f.type==='image'&&S.idCardPhotoRef(row[f.id])?'<img loading="lazy" data-id-card-photo-path="'+S.esc(S.idCardPhotoRef(row[f.id]))+'" alt="'+S.esc(f.title)+'">':S.esc(row[f.id]||'—'))+'</dd></div>').join('')+'</dl></section>').join('')+'</div></details>';
+    return (expanded?'<div class="id-card-review id-card-review-expanded">':'<details class="id-card-review"><summary>View card details ('+entries.length+')</summary>')+'<div class="id-card-review-list">'+entries.map((row,i)=>'<section><b>Card '+(offset+i+1)+'</b><dl>'+fields.map(f=>'<div><dt>'+S.esc(f.title)+'</dt><dd>'+(f.type==='image'&&S.idCardPhoto(row[f.id])?'<img loading="lazy" src="'+S.esc(row[f.id])+'" alt="'+S.esc(f.title)+'">':f.type==='image'&&S.idCardPhotoRef(row[f.id])?'<img loading="lazy" data-id-card-photo-path="'+S.esc(S.idCardPhotoRef(row[f.id]))+'" alt="'+S.esc(f.title)+'">':S.esc(row[f.id]||'—'))+'</dd></div>').join('')+'</dl></section>').join('')+'</div>'+(expanded?'</div>':'</details>');
   }
   // Keep credentials and signed URLs in memory only, never in the public catalogue
   // or browser storage. Legacy base64 photos remain viewable.
@@ -1451,15 +1452,16 @@
     if(!session)return;
     for(const details of root.querySelectorAll('.id-card-review')){
       if(details.dataset.privatePhotosBound)continue;details.dataset.privatePhotosBound='1';
+      const visible=()=>details.tagName!=='DETAILS'||details.open;
       const load=async()=>{
-        if(!details.open||idCardPreviewSession!==session)return;
+        if(!visible()||idCardPreviewSession!==session)return;
         const nodes=[...details.querySelectorAll('[data-id-card-photo-path]')],paths=[...new Set(nodes.map(n=>n.dataset.idCardPhotoPath))],missing=paths.filter(path=>(idCardPreviewCache.get(path)?.until||0)<Date.now());
         try{
           for(let i=0;i<missing.length;i+=100){const urls=await B.customerIdCardPhotoUrls(missing.slice(i,i+100));if(idCardPreviewSession!==session)return;for(const [path,url] of Object.entries(urls))idCardPreviewCache.set(path,{url,until:Date.now()+240000});}
-          if(idCardPreviewSession!==session)return;for(const node of nodes){const url=idCardPreviewCache.get(node.dataset.idCardPhotoPath)?.url;if(url&&node.isConnected){node.src=url;node.addEventListener('error',()=>{if(node.dataset.idCardPhotoRetried)return;node.dataset.idCardPhotoRetried='1';idCardPreviewCache.delete(node.dataset.idCardPhotoPath);if(details.open)setTimeout(()=>void load(),1500);},{once:true});}}
+          if(idCardPreviewSession!==session)return;for(const node of nodes){const url=idCardPreviewCache.get(node.dataset.idCardPhotoPath)?.url;if(url&&node.isConnected){node.src=url;node.addEventListener('error',()=>{if(node.dataset.idCardPhotoRetried)return;node.dataset.idCardPhotoRetried='1';idCardPreviewCache.delete(node.dataset.idCardPhotoPath);if(visible())setTimeout(()=>void load(),1500);},{once:true});}}
         }catch(_){/* Keep the entry usable; reopen details to retry. */}
       };
-      details.addEventListener('toggle',()=>void load());if(details.open)void load();
+      details.addEventListener('toggle',()=>void load());if(visible())void load();
     }
   }
   async function prepareIdCardPrivatePhotos(cartItem,draft){
@@ -1782,12 +1784,27 @@
   function addressEditorForm(){if(state.addressEditor===null)return '';const a=state.addresses.find(x=>String(x.id)===String(state.addressEditor))||{},draft=readDraft('address'),values=draft&&String(draft.editorId)===String(state.addressEditor)?draft.values||{}:{},v=(field,key)=>S.esc(Object.hasOwn(values,field)?values[field]:a[key]||''),paragraph=Object.hasOwn(values,'line1')?String(values.line1):[a.line1,a.line2,a.landmark,a.city,a.district,a.state].filter(Boolean).join(', ');return '<form class="saved-address-form" data-saved-address-form><h3>'+(a.id?'Edit address':'Add delivery address')+'</h3><div class="saved-address-fields"><label>Name<input name="recipientName" required minlength="2" maxlength="120" value="'+v('recipientName','recipient_name')+'"></label><label>Phone number<input name="phone" required type="tel" pattern="[+0-9 ()-]{10,20}" maxlength="20" value="'+v('phone','phone')+'"></label><label>Business / institute<input name="businessName" maxlength="160" value="'+v('businessName','business_name')+'" placeholder="Optional"></label><label>PIN code<input name="postalCode" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" value="'+v('postalCode','postal_code')+'"></label><label class="span2">Full address<textarea name="line1" required minlength="4" maxlength="1500" rows="4" placeholder="House/building, street, locality, city, district and state">'+S.esc(paragraph)+'</textarea></label></div><label class="address-default-check"><input type="checkbox" name="isDefault" '+((Object.hasOwn(values,'line1')||Object.keys(values).length?!!draft.isDefault:!!a.is_default)?'checked':'')+'> Set as default address</label><div class="saved-address-form-actions"><button type="submit" class="primary">Save address</button><button type="button" data-action="cancel-address" class="secondary">Cancel</button></div></form>';}
 
   function addressesSection(checkoutMode=false){return '<section class="saved-address-section"><div class="saved-address-heading"><h2>Delivery addresses</h2><div class="saved-address-header-actions"><button class="address-search-toggle" type="button" data-action="toggle-address-search" title="Search addresses" aria-label="Search addresses" aria-expanded="'+(state.addressSearchOpen?'true':'false')+'">'+I('search')+'</button><button class="secondary" type="button" data-action="new-address">+ Add address</button></div></div>'+(state.addressSearchOpen?'<div class="saved-address-search"><input type="search" data-address-search-input aria-label="Search saved addresses" placeholder="Search by name" value="'+S.esc(state.addressSearchQuery)+'"></div>':'')+savedAddressCards(checkoutMode)+addressEditorForm()+'</section>';}
+  // The ID card form has its own checkout; normal and mixed orders retain delivery/payment.
+  function idCardCheckout(orderItems){
+    const confirmed=state.checkoutStep===2,count=totalQty(orderItems),busy=state.orderSubmitting;
+    let offset=0;
+    const review=confirmed?'':orderItems.map(item=>{
+      const html='<section class="id-card-review-product"><h2>'+S.esc(item.name)+'</h2><p>'+S.esc(item.design.variantName||'ID Card')+' · '+item.qty+' card'+(item.qty===1?'':'s')+'</p>'+idCardReadOnlyDetails(item.design,true,offset)+'</section>';
+      offset+=item.design.idCardEntries?.length||0;return html;
+    }).join('');
+    const summary=confirmed?'<div class="id-card-final-summary">'+orderItems.map(item=>'<div><span>'+S.esc(item.name)+'<small>'+S.esc(item.design.variantName||'ID Card')+' · '+item.qty+' × '+S.money(item.price)+'</small></span><b>'+S.money(item.total??item.qty*item.price)+'</b></div>').join('')+'<div class="id-card-final-total"><span>Total · '+count+' card'+(count===1?'':'s')+'</span><strong>'+S.money(subtotal(orderItems))+'</strong></div></div>':'';
+    const actions=confirmed
+      ?'<button type="button" class="secondary" data-action="checkout-edit-details" '+(busy?'disabled':'')+'>Review details</button><button type="button" class="primary" data-action="submit-order" '+(busy?'disabled aria-busy="true"':'')+'>'+(busy?'<span class="order-submit-inline-spinner" aria-hidden="true"></span> Placing order…':'Place order '+I('arrow'))+'</button>'
+      :(state.directOrderItem?'<button type="button" class="secondary" data-action="id-card-edit">Edit details</button>':'')+'<button type="button" class="primary" data-action="id-card-confirm">Confirm &amp; continue '+I('arrow')+'</button>';
+    return '<main class="checkout-page section-wrap screen screen-enter styled-checkout-page id-card-order-checkout"><div class="checkout-steps two-steps"><span class="active"><b>1</b>Review details</span><i></i><span class="'+(confirmed?'active':'')+'"><b>2</b>Place order</span></div><section class="checkout-card styled-checkout-card"><div class="checkout-step-title"><h1>'+(confirmed?'Place order':'Review card details')+'</h1><p>'+(confirmed?'All card details confirmed.':'Check all '+count+' card'+(count===1?'':'s')+' before continuing.')+'</p></div>'+(confirmed?summary:review)+'<div class="id-card-checkout-actions">'+actions+'</div></section></main>'+(busy?'<div class="order-submit-overlay" role="status" aria-live="assertive" aria-busy="true"><div class="order-submit-loader"><span class="order-submit-spinner" aria-hidden="true"></span><strong>Placing your order</strong><p>Please wait while we save your ID card details.</p></div></div>':'');
+  }
   function checkout(){
     const orderItems=checkoutItems(),hasIdCards=orderItems.some(i=>i.design?.kind==='id_card_order');
     if(state.orderPlaced)return success();const deliveries=S.getDelivery().filter(x=>x.active);
     // Checkout can be started from Buy Now without adding anything to saved Cart.
     // Check the active order items, not the saved cart, otherwise Buy Now lands on Cart.
     if(!orderItems.length)return cart();
+    if(isIdCardCheckout(orderItems))return idCardCheckout(orderItems);
     state.payment='Cash on delivery';
     const selectedDelivery=deliveries.find(d=>d.name===state.delivery)||deliveries[0];
     if(selectedDelivery&&!deliveries.some(d=>d.name===state.delivery))state.delivery=selectedDelivery.name;
@@ -2179,11 +2196,12 @@
     if(state.orderSubmitting||!checkoutItems().length)return;
     flushAllCartQuantitySync();
     const directOrder=!!state.directOrderItem,orderCart=clone(checkoutItems());
-    const hasIdCards=orderCart.some(i=>i.design?.kind==='id_card_order');
-    if(hasIdCards&&(state.checkoutStep!==2||!activeDeliveryAddress())){showToast('Choose a delivery address and continue to delivery & payment.');return;}
-    if(hasIdCards&&!S.getDelivery().some(d=>d.active&&d.name===state.delivery)){showToast('Choose an available delivery method.');return;}
+    const hasIdCards=orderCart.some(i=>i.design?.kind==='id_card_order'),idCardOnly=isIdCardCheckout(orderCart);
+    if(idCardOnly&&state.checkoutStep!==2){showToast('Confirm the ID card details first.');return;}
+    if(!idCardOnly&&hasIdCards&&(state.checkoutStep!==2||!activeDeliveryAddress())){showToast('Choose a delivery address and continue to delivery & payment.');return;}
+    if(!idCardOnly&&hasIdCards&&!S.getDelivery().some(d=>d.active&&d.name===state.delivery)){showToast('Choose an available delivery method.');return;}
     if(orderCart.some(needsReaddForPrinting)){showToast('Printing rates have changed. Remove and re-add affected items from the catalogue.');return;}
-    state.orderSubmitting=true;state.authBusy=true;state.payment='Cash on delivery';render();
+    state.orderSubmitting=true;state.authBusy=true;state.payment=idCardOnly?'':'Cash on delivery';render();
     try{
       const prepared=[];for(const item of orderCart){if(item.itemType==='custom_design')prepared.push({...item,preparedDesign:await prepareCustomOrderDesign(item.design||item.customDesign||{})});else if(item.design?.kind==='id_card_order'){
         // Upload private photos only when the customer confirms the order.
@@ -2191,13 +2209,13 @@
         await prepareIdCardPrivatePhotos(item,cache);
         prepared.push(item);
       }else prepared.push(item);}
-      const payload={directOrder,redeemCode:state.redeemApplied?.code||'',deliveryAddressId:state.selectedAddressId||'',remarks:state.remarks||'',customerName:state.customer?.name||state.details.name||'',recipientName:activeDeliveryAddress()?.recipient_name||'',phone:state.customer?.phone||state.details.phone||'',address:state.details.address||'',business:state.details.business||'',delivery:state.delivery,payment:'Cash on delivery',items:prepared.map(item=>item.itemType==='custom_design'?{itemType:item.itemType,key:item.key||'',name:item.name,code:item.code||'CUSTOM',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.preparedDesign||item.design||item.customDesign||{}}:item.itemType==='jersey_order'?{itemType:'jersey_order',key:item.key||'',name:item.name,code:item.code||'JERSEY',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||{}}:item.itemType==='printable_order'?{itemType:'printable_order',key:item.key||'',name:item.name,code:item.code||'PRINT',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||{}}:item.itemType==='uniform_order'?{itemType:'uniform_order',key:item.key||'',name:item.name,code:item.code||'UNIFORM',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||item.uniformOrder||{}}:{itemType:'product',productId:item.productId,name:item.name,code:item.code||'',lines:item.bulkLines||[]})};
+      const payload={directOrder,redeemCode:idCardOnly?'':state.redeemApplied?.code||'',deliveryAddressId:idCardOnly?'':state.selectedAddressId||'',remarks:idCardOnly?'':state.remarks||'',customerName:state.customer?.name||(idCardOnly?'':state.details.name)||'',recipientName:idCardOnly?'':activeDeliveryAddress()?.recipient_name||'',phone:state.customer?.phone||(idCardOnly?'':state.details.phone)||'',address:idCardOnly?'':state.details.address||'',business:idCardOnly?state.customer?.businessName||'':state.details.business||'',delivery:idCardOnly?'':state.delivery,payment:idCardOnly?'':'Cash on delivery',items:prepared.map(item=>item.itemType==='custom_design'?{itemType:item.itemType,key:item.key||'',name:item.name,code:item.code||'CUSTOM',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.preparedDesign||item.design||item.customDesign||{}}:item.itemType==='jersey_order'?{itemType:'jersey_order',key:item.key||'',name:item.name,code:item.code||'JERSEY',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||{}}:item.itemType==='printable_order'?{itemType:'printable_order',key:item.key||'',name:item.name,code:item.code||'PRINT',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||{}}:item.itemType==='uniform_order'?{itemType:'uniform_order',key:item.key||'',name:item.name,code:item.code||'UNIFORM',qty:item.qty||1,unitPrice:Number(item.price||0),design:item.design||item.uniformOrder||{}}:{itemType:'product',productId:item.productId,name:item.name,code:item.code||'',lines:item.bulkLines||[]})};
       await cartMutationQueue;
       if(!directOrder&&cartSyncError)throw new Error('Cart is not fully synced yet. '+cartSyncError);
-      B?.customerEvent?.('order_submit_attempt',{delivery:state.delivery,payment:state.payment,items:orderCart.map(i=>({name:i.name,code:i.code||'',itemType:i.itemType||'product',qty:i.qty||1}))});
+      B?.customerEvent?.('order_submit_attempt',{delivery:payload.delivery,payment:payload.payment,items:orderCart.map(i=>({name:i.name,code:i.code||'',itemType:i.itemType||'product',qty:i.qty||1}))});
       const r=await B.placeOrder(payload);
       if(directOrder&&hasIdCards&&String(idCardDraft.itemId)===String(orderCart[0]?.design?.itemId)){idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};state.uniformGalleryVariantId='';}
-      state.orderReference=r.orderCode||r.id||'ORDER';state.remarks='';clearDraft('checkout-remarks');state.redeemInput='';state.redeemApplied=null;state.redeemError='';clearDraft('checkout-business');state.orderPlaced=false;state.paymentDemo=false;clearDirectCheckout();
+      state.orderReference=r.orderCode||r.id||'ORDER';if(!idCardOnly){state.remarks='';clearDraft('checkout-remarks');clearDraft('checkout-business');}state.redeemInput='';state.redeemApplied=null;state.redeemError='';state.orderPlaced=false;state.paymentDemo=false;clearDirectCheckout();
       if(!directOrder){state.cart=[];state.cartVersion=Number(state.cartVersion||0)+1;}broadcastAccountSync('order');
       state.orderSubmitting=false;state.authBusy=false;state.checkoutStep=1;
       go('orders');
@@ -2550,8 +2568,10 @@
             else if(a==='profile-cancel-edit'){clearDraft('profile');go('profile');}
       else if(a==='profile-logout'){idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};clearDirectCheckout();clearDraft('address');clearDraft('profile');clearDraft('checkout-business');clearDraft('checkout-remarks');state.remarks='';state.addressEditor=null;clearCartPreview();idCardDraft={itemId:'',variantId:'',rows:[{}],pending:0};B?.clearCustomerSession?.();clearPrivateCatalogue();state.customer=null;state.cart=[];state.orders=[];state.enquiries=[];state.professionalFeed=[];state.professionalFeedLoaded=false;state.professionalNextPage=0;state.cartVersion=0;state.ordersStamp='';state.enquiriesStamp='';state.accountLoaded=false;window.OneLineOTP?.reset?.();broadcastAccountSync('logout');render();}
       else if(a==='checkout'){if(state.cart.some(needsReaddForPrinting)){showToast('A saved printed item needs to be removed and added again for the updated per-garment printing price.');return;}clearDirectCheckout();state.redeemInput='';state.redeemApplied=null;state.redeemError='';if(!state.customer?.token){requireCustomer('checkout');return;}B?.customerEvent?.('checkout_started',{cartItems:state.cart.length,pieces:totalQty(),items:state.cart.map(i=>({name:i.name,code:i.code||'',itemType:i.itemType||'product',qty:i.qty||1}))});state.checkoutStep=1;state.orderPlaced=false;go('checkout');}
+      else if(a==='id-card-confirm'){if(state.screen!=='checkout'||!isIdCardCheckout()||state.checkoutStep!==1||state.orderSubmitting)return;state.checkoutStep=2;render();window.scrollTo(0,0);}
+      else if(a==='id-card-edit'){if(state.screen!=='checkout'||!isIdCardCheckout()||!state.directOrderItem||state.orderSubmitting)return;const itemId=state.directOrderItem.design.itemId;state.checkoutStep=1;state.customItemId=String(itemId);navigateBack('customItem');}
       else if(a==='delivery-step'){const addr=activeDeliveryAddress();if(!addr){showToast('Choose or add a delivery address');return;}state.details={...state.details,name:state.customer?.name||'',recipientName:addr.recipient_name,address:deliveryAddressLine(addr),business:root.querySelector('[data-checkout-business]')?.value||state.customer?.businessName||''};state.payment='Cash on delivery';state.checkoutStep=2;render();}
-      else if(a==='checkout-edit-details'){state.checkoutStep=1;render();}
+      else if(a==='checkout-edit-details'){if(state.orderSubmitting)return;state.checkoutStep=1;render();if(isIdCardCheckout())window.scrollTo(0,0);}
       else if(a==='submit-order')await completeOrder();
       else if(a==='close-payment'){state.paymentDemo=false;render();}
       else if(a==='complete-order')await completeOrder();

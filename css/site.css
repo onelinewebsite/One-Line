@@ -7664,3 +7664,35 @@ html body .product-card .product-image-wrap .product-slide img,html body .custom
 @media(max-width:480px){
   .item-image-badge{font-size:10px;padding:4px 7px}
 }
+
+/* ID card-only checkout: all submitted fields are visible, in numbered order. */
+.id-card-order-checkout{max-width:800px}
+.id-card-order-checkout .checkout-card{min-height:0}
+.id-card-order-checkout .checkout-steps>span{font-size:12px;white-space:nowrap}
+.id-card-order-checkout .checkout-step-title{padding-bottom:14px}
+.id-card-order-checkout .checkout-step-title h1{font-size:clamp(28px,5vw,40px);line-height:1.15}
+.id-card-review-product{margin-top:20px}
+.id-card-review-product h2{font-size:17px;margin:0 0 4px;color:#281e2b}
+.id-card-review-product>p{margin:0;color:#786c7b;font-size:12px}
+.id-card-review-expanded .id-card-review-list{max-height:none;overflow:visible;gap:0;margin:10px 0 0}
+.id-card-review-expanded .id-card-review-list section{border:0;border-bottom:1px solid #ece6ee;border-radius:0;padding:15px 0;background:transparent}
+.id-card-review-expanded .id-card-review-list section>b{font-size:15px;color:#681872;display:block;margin-bottom:10px}
+.id-card-review-expanded .id-card-review-list dl{gap:9px;margin:0}
+.id-card-review-expanded .id-card-review-list dl div{grid-template-columns:minmax(95px,1fr) minmax(0,2fr);gap:12px;align-items:start}
+.id-card-review-expanded .id-card-review-list dt{font-size:13px;color:#756979;font-weight:500}
+.id-card-review-expanded .id-card-review-list dd{font-size:13px;color:#241b27;overflow-wrap:anywhere}
+.id-card-review-expanded .id-card-review-list img{width:84px;height:84px;object-fit:contain;display:block;border-radius:5px}
+.id-card-final-summary{margin:12px 0 0}
+.id-card-final-summary>div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 0;border-bottom:1px solid #ece6ee;font-size:14px}
+.id-card-final-summary>div span{min-width:0;overflow-wrap:anywhere}
+.id-card-final-summary>div b,.id-card-final-summary>div strong{flex-shrink:0}
+.id-card-final-summary small{display:block;margin-top:4px;color:#786c7b;font-size:12px}
+.id-card-final-summary .id-card-final-total{border:0;font-weight:700}
+.id-card-final-total strong{font-size:24px}
+.id-card-checkout-actions{display:flex;gap:10px;margin-top:20px}
+.id-card-checkout-actions button{flex:1;min-width:0;min-height:46px;display:flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+@media(max-width:480px){
+  .id-card-order-checkout .checkout-steps>span{font-size:11px}
+  .id-card-review-expanded .id-card-review-list dl div{grid-template-columns:minmax(85px,1fr) minmax(0,1.6fr);gap:10px}
+  .id-card-checkout-actions button{padding:10px;font-size:12px}
+}
