@@ -390,28 +390,49 @@
     if(!response.ok||result?.source!=='r2'||!String(result.url||'').startsWith('https://onelinesmart.com/media/'))throw new Error(result?.error||'Catalogue image upload failed. Check the R2 deployment and try again.');
     return result.url;
   }
-  function storageObjectPath(url){
-    const value=String(url||'').trim();if(!value)return'';
-    const bucket=String(C.STORAGE_BUCKET||'product-images');
-    try{
-      const u=new URL(value,location.href),marker='/storage/v1/object/public/'+encodeURIComponent(bucket)+'/';
-      let i=u.pathname.indexOf(marker);if(i<0){const plain='/storage/v1/object/public/'+bucket+'/';i=u.pathname.indexOf(plain);if(i<0)return'';return decodeURIComponent(u.pathname.slice(i+plain.length));}
-      return decodeURIComponent(u.pathname.slice(i+marker.length));
-    }catch(_){return'';}
+  // Resolve only immutable catalogue image paths, including legacy Supabase URLs.
+  const cleanupKeyPattern=/^(?:catalog|categories|variants|products|products\/card-images|custom-catalog\/(?:categories|items|card-images|variants|kids-uniform|bulk-variants))\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpe?g|png|webp|gif|avif)$/i;
+  function catalogueImageKeys(value){
+    const keys=new Set();
+    function walk(v){
+      if(typeof v==='string'){
+        const raw=String(window.OneLineStore.cdnImageUrl(v)||'');
+        if(!raw.startsWith('/media/'))return;
+        try{const key=decodeURIComponent(new URL(raw,location.origin).pathname.slice(7));if(cleanupKeyPattern.test(key))keys.add(key);}catch(_){}
+      }else if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')Object.values(v).forEach(walk);
+    }
+    walk(value);return [...keys];
   }
-  // Historical order_items keep their purchase-time image URLs. Removing a
-  // catalogue image from Storage would permanently break order history / PDFs.
-  // Remove image references from the catalogue only; retain the source file.
-  async function deleteImage(url){return false;}
-  async function deleteImages(urls){return true;}
+  async function deleteImages(urls){
+    const keys=catalogueImageKeys(urls);if(!keys.length)return {deleted:[],retained:[]};
+    const {data,error}=await supa().auth.getSession();if(error)throw error;
+    const token=data?.session?.access_token;if(!token)throw new Error('Sign in again for R2 cleanup.');
+    const deleted=[],retained=[],failed=[];
+    for(let i=0;i<keys.length;i+=25){
+      const chunk=keys.slice(i,i+25);
+      const response=await fetch('/api/catalogue-delete',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({keys:chunk}),cache:'no-store'});
+      const result=await response.json().catch(()=>null);
+      if(!response.ok||!Array.isArray(result?.deleted)||!Array.isArray(result?.retained)||!Array.isArray(result?.failed))throw new Error(result?.error||'R2 cleanup failed. The catalogue change was saved.');
+      deleted.push(...result.deleted);retained.push(...result.retained);failed.push(...result.failed);
+    }
+    // Remove this browser's cached copies; other clients expire independently.
+    if(deleted.length&&typeof caches!=='undefined')try{const cache=await caches.open('one-line-public-catalogue-images-v2');await Promise.all(deleted.map(k=>cache.delete('/media/'+k)));}catch(_){}
+    if(failed.length)throw new Error('Some R2 files could not be removed. Catalogue change was saved.');
+    return {deleted,retained};
+  }
+  async function deleteImage(url){return deleteImages([url]);}
+  async function cleanupRemovedImages(before,after){
+    const keep=new Set(catalogueImageKeys(after));
+    return deleteImages(catalogueImageKeys(before).filter(k=>!keep.has(k)).map(k=>'/media/'+k));
+  }
   async function upsertCategory(row){const sb=supa();const payload={id:row.id||undefined,name:row.name,image_url:row.image||'',subtitle:row.sub||'',active:row.active!==false,sort_order:Number(row.sort_order||0)};const {data,error}=await sb.from('categories').upsert(payload).select().single();if(error)throw error;await hydrate({force:true});return data;}
   async function upsertProduct(p){
     const sb=supa();if(!sb)throw new Error('Supabase is not configured yet.');
-    const base={id:p.id||undefined,code:p.code||p.sku||'',barcode:p.barcode||null,name:p.name||'',description:p.description||'',badge_text:String(p.badgeText||'').trim().slice(0,50),highlights:cleanHighlights(p.highlights),category_id:p.categoryId||null,subcategory_id:p.subcategoryId||null,price:Number(p.price||0),mrp:Number(p.mrp||0),product_type:p.type||'Simple',option_title:p.optionTitle||'Size',images:p.images?.length?p.images:[p.image].filter(Boolean),card_image_url:p.cardImage||null,active:p.active!==false,customer_visible:true,ask_for_price:!!p.askForPrice,stock:Number(p.stock||0)};
+    const base={id:p.id||undefined,code:p.code||p.sku||'',barcode:p.barcode||null,name:p.name||'',description:p.description||'',badge_text:String(p.badgeText||'').trim().slice(0,50),highlights:cleanHighlights(p.highlights),category_id:p.categoryId||null,subcategory_id:p.subcategoryId||null,price:Number(p.price||0),mrp:Number(p.mrp||0),product_type:p.type||'Simple',option_title:p.optionTitle||'Size',images:Array.isArray(p.images)?p.images:[p.image].filter(Boolean),card_image_url:p.cardImage||null,active:p.active!==false,customer_visible:true,ask_for_price:!!p.askForPrice,stock:Number(p.stock||0)};
     const {data,error}=await sb.from('products').upsert(base).select().single();if(error)throw error;
     if(Array.isArray(p.variants)){const removed=await sb.from('product_variants').delete().eq('product_id',data.id);if(removed.error)throw removed.error;if(p.variants.length){const rows=p.variants.map((v,index)=>({product_id:data.id,color:v.color||'',size:v.size||'',stock:Number(v.stock||0),price:Number(v.price??p.price??0),mrp:v.mrp===null||v.mrp===undefined||v.mrp===''?null:Number(v.mrp),barcode:v.barcode||null,highlights:cleanHighlights(v.highlights),image_url:v.image||'',active:v.active!==false,sort_order:index}));const r=await sb.from('product_variants').insert(rows);if(r.error)throw r.error;}}
     await hydrate({force:true});return data;
   }
   async function deleteProduct(id){const sb=supa();const {error}=await sb.from('products').delete().eq('id',id);if(error)throw error;await hydrate({force:true});}
-  window.OneLineBackend={uploadIdCardPhoto,customerIdCardPhotoUrls,publicRevision:()=>publicRevision,portalProducts:()=>portalProducts,configured,supa,ready,hydrate,patchCatalogue,requestOtp,retryOtp,verifyOtp,customerSession:session,setCustomerSession:setSession,clearCustomerSession:clearSession,customerEvent,customerEnquiry,customerTeamEnquiry,customerAccount,customerSync,customerAddress,customerAssignedCatalogue,customerLoginWithId,adminCreateCustomerLogin,adminListCustomerLogins,adminListCategoryAccess,adminSaveCategoryAccess,adminRevokeCustomerLogin,updateCustomerProfile,updateProfessionalPreferences,professionalOrdersPage,mutateCustomerCart,placeOrder,validateRedeem,staffSignIn,staffProfile,staffSignOut,adminCreateAccount,adminUpdateAccount,adminFeed,listProfiles,uploadImage,deleteImage,deleteImages,upsertCategory,upsertProduct,deleteProduct,cleanPhone};
+  window.OneLineBackend={uploadIdCardPhoto,customerIdCardPhotoUrls,publicRevision:()=>publicRevision,portalProducts:()=>portalProducts,configured,supa,ready,hydrate,patchCatalogue,requestOtp,retryOtp,verifyOtp,customerSession:session,setCustomerSession:setSession,clearCustomerSession:clearSession,customerEvent,customerEnquiry,customerTeamEnquiry,customerAccount,customerSync,customerAddress,customerAssignedCatalogue,customerLoginWithId,adminCreateCustomerLogin,adminListCustomerLogins,adminListCategoryAccess,adminSaveCategoryAccess,adminRevokeCustomerLogin,updateCustomerProfile,updateProfessionalPreferences,professionalOrdersPage,mutateCustomerCart,placeOrder,validateRedeem,staffSignIn,staffProfile,staffSignOut,adminCreateAccount,adminUpdateAccount,adminFeed,listProfiles,uploadImage,deleteImage,deleteImages,catalogueImageKeys,cleanupRemovedImages,upsertCategory,upsertProduct,deleteProduct,cleanPhone};
 })();

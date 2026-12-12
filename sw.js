@@ -1,5 +1,5 @@
 // One-Line app shell cache. Keep the root scope so already-installed apps update in place.
-const CACHE = 'one-line-catalogue-v248';
+const CACHE = 'one-line-catalogue-v249';
 const PAGES = [
   'index', 'admin', 'staff', 'management', 'b2b', 'print-guide',
   'custom-t-shirts-kerala', 'jersey-customisation-kerala', 'polo-t-shirts-malappuram',
@@ -17,8 +17,8 @@ const CORE = [
   '/assets/contact-support.webp'
 ];
 const VERSIONED = [
-  '/css/admin.css?v=241', '/css/site.css?v=245', '/js/admin.js?v=248',
-  '/js/app.js?v=248', '/js/backend.js?v=248', '/js/bulk-quotation-pdf.js?v=248',
+  '/css/admin.css?v=241', '/css/site.css?v=245', '/js/admin.js?v=249', '/js/admin.js?v=248',
+  '/js/app.js?v=248', '/js/backend.js?v=249', '/js/backend.js?v=248', '/js/bulk-quotation-pdf.js?v=248',
   '/js/config.js?v=136', '/js/data.js?v=248', '/js/designer.js?v=173',
   '/js/msg91-widget.js?v=136', '/js/order-documents.js?v=248',
   '/js/order-pdf.js?v=214', '/js/pwa.js?v=236'
@@ -27,7 +27,7 @@ const PRIVATE = /^\/(?:api|media|share|functions|auth|storage|rest|supabase)(?:\
 
 // Dedicated public catalogue image cache, intentionally independent of the app
 // build number. Do not cache customer artwork, signed URLs or ID card photos.
-const MEDIA_CACHE = 'one-line-public-catalogue-images-v1';
+const MEDIA_CACHE = 'one-line-public-catalogue-images-v2';
 const MEDIA_MAX_ENTRIES = 240;
 const MEDIA_MAX_BYTES = 64 * 1024 * 1024;
 const MEDIA_MAX_IMAGE_BYTES = 6 * 1024 * 1024;
@@ -63,7 +63,7 @@ function mediaAge(response) {
 function mediaTTL(url) {
   // Catalogue uploads use new UUID filenames, so keeping them longer cannot
   // mask a replacement. Legacy names are refreshed more frequently.
-  return MEDIA_UUID.test(url.pathname.split('/').at(-1)) ? 30 * MEDIA_DAY : MEDIA_DAY;
+  return 60 * 60 * 1000;
 }
 async function mediaMetadata(cache) {
   if (mediaIndex) return mediaIndex;
@@ -227,7 +227,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     // Remove obsolete app-shell caches only, not any account or other origin data.
-    await Promise.all(keys.filter(key => key.startsWith('one-line-catalogue-') && key !== CACHE)
+    await Promise.all(keys.filter(key => (key.startsWith('one-line-catalogue-') && key !== CACHE) || key === 'one-line-public-catalogue-images-v1')
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());

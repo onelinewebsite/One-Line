@@ -18,7 +18,7 @@ export async function onRequestGet(context){
   const eligible=pieces.length>=2&&FOLDERS.has(pieces[0]);
   const bucket=eligible?env?.CATALOGUE_IMAGES:null;
   const immutable=UUID_IMAGE.test(filename);
-  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v3');
+  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v4');
   const cache=caches.default;
   try{const hit=await cache.match(cacheKey);if(hit)return hit;}catch(_){}
   const remember=result=>{
@@ -31,10 +31,13 @@ export async function onRequestGet(context){
     if(obj){const stored=obj.httpMetadata?.contentType||type;
       // Some S3 migration tools use application/octet-stream for images.
       const mime=IMAGE_TYPE.test(stored)?stored:stored==='application/octet-stream'?type:null;
-      if(mime)return remember(response(obj.body,mime,'r2',immutable?604800:86400));
+      if(mime)return remember(response(obj.body,mime,'r2',3600));
       try{await obj.body?.cancel();}catch(_){}
     }
   }catch(_){/* R2 unavailable: keep original public URL working. */}}
+  // A removed catalogue object must not be restored from the legacy origin.
+  // On an R2 error fail closed for the marker check instead of repopulating.
+  if(bucket){try{if(await bucket.head('_deleted/'+key))return failure('Image removed',410);}catch(_){return failure('Image unavailable',503);}}
   let upstream;
   try{upstream=await fetch(ORIGIN+encoded,{headers:{accept:'image/avif,image/webp,image/*,*/*;q=0.8'}});}catch(_){return failure('Image unavailable',503);}
   if(!upstream.ok)return failure('Image unavailable',upstream.status);
@@ -54,7 +57,10 @@ export async function onRequestGet(context){
           while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_COPY){void reader.cancel().catch(()=>{});return;}chunks.push(value);}
           if(!total)return;
           const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+          if(await bucket.head('_deleted/'+key))return;
           await bucket.put(key,bytes,{httpMetadata:{contentType:actual},onlyIf:{etagDoesNotMatch:'*'}});
+          // Handle a deletion racing with an in-flight lazy copy.
+          if(await bucket.head('_deleted/'+key))await bucket.delete(key);
         }catch(_){}finally{try{reader.releaseLock();}catch(_){}}
       };
       context.waitUntil(copy());
