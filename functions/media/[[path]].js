@@ -8,7 +8,8 @@ const UUID_IMAGE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpe?g|png|w
 const MAX_COPY = 10 * 1024 * 1024;
 function response(body,type,source,ttl=86400){return new Response(body,{headers:{'Content-Type':type,'Cache-Control':`public, max-age=${ttl}, s-maxage=${ttl}`,'X-Content-Type-Options':'nosniff','X-One-Line-Media-Source':source}});}
 function failure(message,status){return new Response(message,{status,headers:{'Cache-Control':'no-store'}});}
-export async function onRequestGet({request,params,env,context}){
+export async function onRequestGet(context){
+  const {request,params,env}=context;
   const pieces=Array.isArray(params.path)?params.path:[params.path];
   if(!pieces.length||pieces.length>8||pieces.some(p=>typeof p!=='string'||!/^[\w. -]{1,120}$/.test(p)||p==='.'||p==='..'))return failure('Not found',404);
   const filename=pieces.at(-1),type=EXT_TYPE[filename.split('.').at(-1).toLowerCase()];
@@ -17,10 +18,13 @@ export async function onRequestGet({request,params,env,context}){
   const eligible=pieces.length>=2&&FOLDERS.has(pieces[0]);
   const bucket=eligible?env?.CATALOGUE_IMAGES:null;
   const immutable=UUID_IMAGE.test(filename);
-  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v1');
+  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v2');
   const cache=caches.default;
   try{const hit=await cache.match(cacheKey);if(hit)return hit;}catch(_){}
-  const remember=result=>{const copy=result.clone();context.waitUntil(Promise.resolve().then(()=>cache.put(cacheKey,copy)).catch(()=>{}));return result;};
+  const remember=result=>{
+    try{const copy=result.clone();context.waitUntil(Promise.resolve().then(()=>cache.put(cacheKey,copy)).catch(()=>{}));}catch(_){}
+    return result;
+  };
   // Restrict R2 access to the same public catalogue folders used by the app.
   if(bucket){try{
     const obj=await bucket.get(key);
