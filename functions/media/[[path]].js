@@ -1,22 +1,54 @@
-// Public One-Line product images: Cloudflare read-through cache in front of
-// the existing Supabase Storage bucket. No image writes, no private buckets.
+// One-Line public catalogue media: R2 first, original Supabase as fallback.
+// Never change existing database URLs or copy private customer buckets.
 const ORIGIN = 'https://eiozlrnrvlfyflddemla.supabase.co/storage/v1/object/public/product-images/';
-export async function onRequestGet({request, params, context}) {
-  const pieces = Array.isArray(params.path) ? params.path : [params.path];
-  // Allow only safe public image paths; never act as a general-purpose proxy.
-  if (!pieces.length || pieces.length>8 || pieces.some(p=>!/^[\w. -]{1,120}$/.test(p)||p==='.'||p==='..'))return new Response('Not found',{status:404});
-  if (!/\.(?:jpe?g|png|webp|avif|gif)$/i.test(pieces.at(-1)))return new Response('Not found',{status:404});
-  const source=ORIGIN+pieces.map(encodeURIComponent).join('/');
-  const cacheKey=new Request(new URL(request.url).origin+'/media/'+pieces.map(encodeURIComponent).join('/'));
+const FOLDERS = new Set(['custom-catalog','catalog','categories','variants','products']);
+const IMAGE_TYPE = /^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i;
+const EXT_TYPE = {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',avif:'image/avif',gif:'image/gif'};
+const UUID_IMAGE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpe?g|png|webp|avif|gif)$/i;
+const MAX_COPY = 10 * 1024 * 1024;
+function response(body,type,source,ttl=86400){return new Response(body,{headers:{'Content-Type':type,'Cache-Control':`public, max-age=${ttl}, s-maxage=${ttl}`,'X-Content-Type-Options':'nosniff','X-One-Line-Media-Source':source}});}
+function failure(message,status){return new Response(message,{status,headers:{'Cache-Control':'no-store'}});}
+export async function onRequestGet({request,params,env,context}){
+  const pieces=Array.isArray(params.path)?params.path:[params.path];
+  if(!pieces.length||pieces.length>8||pieces.some(p=>typeof p!=='string'||!/^[\w. -]{1,120}$/.test(p)||p==='.'||p==='..'))return failure('Not found',404);
+  const filename=pieces.at(-1),type=EXT_TYPE[filename.split('.').at(-1).toLowerCase()];
+  if(!type)return failure('Not found',404);
+  const key=pieces.join('/'),encoded=pieces.map(encodeURIComponent).join('/');
+  const eligible=pieces.length>=2&&FOLDERS.has(pieces[0]);
+  const bucket=eligible?env?.CATALOGUE_IMAGES:null;
+  const immutable=UUID_IMAGE.test(filename);
+  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v1');
   const cache=caches.default;
-  const cached=await cache.match(cacheKey);
-  if(cached)return cached;
+  try{const hit=await cache.match(cacheKey);if(hit)return hit;}catch(_){}
+  const remember=result=>{const copy=result.clone();context.waitUntil(Promise.resolve().then(()=>cache.put(cacheKey,copy)).catch(()=>{}));return result;};
+  // Restrict R2 access to the same public catalogue folders used by the app.
+  if(bucket){try{
+    const obj=await bucket.get(key);
+    if(obj){const stored=obj.httpMetadata?.contentType||type;
+      // Some S3 migration tools use application/octet-stream for images.
+      const mime=IMAGE_TYPE.test(stored)?stored:stored==='application/octet-stream'?type:null;
+      if(mime)return remember(response(obj.body,mime,'r2',immutable?604800:86400));
+      try{await obj.body?.cancel();}catch(_){}
+    }
+  }catch(_){/* R2 unavailable: keep original public URL working. */}}
   let upstream;
-  try{upstream=await fetch(source,{headers:{accept:'image/avif,image/webp,image/*,*/*;q=0.8'}});}catch(_){return new Response('Image unavailable',{status:503,headers:{'Cache-Control':'no-store'}});}
-  if(!upstream.ok)return new Response('Image unavailable',{status:upstream.status,headers:{'Cache-Control':'no-store'}});
-  const type=upstream.headers.get('content-type')||'';
-  if(!/^image\/(?:jpeg|png|webp|avif|gif)(?:;|$)/i.test(type))return new Response('Invalid image',{status:502});
-  const result=new Response(upstream.body,{status:200,headers:{'Content-Type':type,'Cache-Control':'public, max-age=86400, s-maxage=604800','X-Content-Type-Options':'nosniff'}});
-  context.waitUntil(cache.put(cacheKey,result.clone()));
-  return result;
+  try{upstream=await fetch(ORIGIN+encoded,{headers:{accept:'image/avif,image/webp,image/*,*/*;q=0.8'}});}catch(_){return failure('Image unavailable',503);}
+  if(!upstream.ok)return failure('Image unavailable',upstream.status);
+  const actual=upstream.headers.get('content-type')||'';
+  if(!IMAGE_TYPE.test(actual))return failure('Invalid image',502);
+  // UUID names are generated afresh by the uploader. Copy only these immutable
+  // objects on first use, never overwrite an existing R2 object or delete Supabase data.
+  const length=Number(upstream.headers.get('content-length')||0);
+  if(bucket&&immutable&&length>0&&length<=MAX_COPY){
+    try{
+      const bytes=await upstream.arrayBuffer();
+      if(bytes.byteLength<=MAX_COPY){
+        // Await the write before returning a cached response so the next request
+        // can use R2. A failed write must never break image delivery.
+        try{await bucket.put(key,bytes,{httpMetadata:{contentType:actual},onlyIf:{etagDoesNotMatch:'*'}});}catch(_){}
+      }
+      return remember(response(bytes,actual,'supabase',300));
+    }catch(_){return failure('Image unavailable',502);}
+  }
+  return remember(response(upstream.body,actual,'supabase',300));
 }
