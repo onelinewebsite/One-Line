@@ -1261,18 +1261,18 @@
         });
       });
     });
-    // Ready Stock Printable sizes live in sportswear_sizes, not uniform_config.
-    // Only the staff add-stock desk uses these rows; admin +/- remains unchanged.
+    // Printable stock uses the category's editor mode, not its display name.
+    // This includes renamed/custom printable categories such as Ready Items.
+    // Only staff uses these rows; admin +/- remains unchanged.
     if(requested==='staff')state.customCatalogItems.filter(item=>{
-      const category=state.customCatalogCategories.find(c=>String(c.id)===String(item.category_id));
-      return item.active!==false&&String(category?.name||'').toLowerCase().replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()==='ready stock printable items';
+      return item.active!==false&&!isIdCardItem(item)&&!isCorporateTeeCategory(item.category_id)&&isPrintableCategory(item.category_id);
     }).forEach(item=>{
       const category=state.customCatalogCategories.find(c=>String(c.id)===String(item.category_id));
       const sizes=Array.isArray(item.fabric_options?.sportswear_sizes)?item.fabric_options.sportswear_sizes:[];
       sizes.forEach(size=>{
         const label=String(typeof size==='string'?size:size?.size||'').trim();
         if(!label||typeof size==='string')return;
-        const unlimited=size.unlimited===true||size.stock===null||size.stock===undefined;
+        const unlimited=size.unlimited===true||size.stock===null||size.stock===undefined||size.stock==='';
         const stock=unlimited?0:Number(size.stock);
         if(!unlimited&&(!Number.isSafeInteger(stock)||stock<0))return;
         rows.push({kind:'printable-size',id:[item.id,label].join('|'),itemId:item.id,size:label,
@@ -1287,7 +1287,7 @@
     const q=state.query.trim().toLowerCase();
     // Staff use a search-only desk: an empty search never renders inventory rows.
     if(requested==='staff'){
-      const rows=q?stockRows().filter(r=>[r.name,r.code,r.itemBarcode,r.variantBarcode,r.option,r.category,r.subcategory].join(' ').toLowerCase().includes(q)):[];
+      const rows=q?stockRows().filter(r=>itemSearchMatches([r.name,r.code,r.itemBarcode,r.variantBarcode,r.option,r.category,r.subcategory].join(' ').toLowerCase(),q)):[];
       const receiving=state.staffStockMode==='add';
       const title=receiving?'Add Stock':'Mark as Sold';
       const description=receiving?'Received quantities are ADDED to the current stock.':'Sold quantities are DEDUCTED from the current stock.';
