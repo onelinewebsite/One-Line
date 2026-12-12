@@ -380,7 +380,15 @@
     }catch(_){return file;}finally{bitmap?.close?.();if(objectUrl)URL.revokeObjectURL(objectUrl);}
   }
   async function uploadImage(file,folder='catalog'){
-    const sb=supa();if(!sb)throw new Error('Supabase is not configured yet.');if(!file)return'';file=await catalogueImage(file,folder);const ext=(file.name.split('.').pop()||'webp').toLowerCase();const path=folder+'/'+crypto.randomUUID()+'.'+ext;const {error}=await sb.storage.from(C.STORAGE_BUCKET||'product-images').upload(path,file,{cacheControl:'31536000',upsert:false});if(error)throw error;return sb.storage.from(C.STORAGE_BUCKET||'product-images').getPublicUrl(path).data.publicUrl;
+    const sb=supa();if(!sb)throw new Error('Supabase is not configured yet.');if(!file)return '';
+    file=await catalogueImage(file,folder);
+    if(file.size>10*1024*1024)throw new Error('Image must be 10 MB or smaller.');
+    const {data,error}=await sb.auth.getSession();if(error)throw error;
+    const token=data?.session?.access_token;if(!token)throw new Error('Sign in to upload catalogue images.');
+    const response=await fetch('/api/catalogue-upload?folder='+encodeURIComponent(folder),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':file.type||'application/octet-stream'},body:file,cache:'no-store'});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||result?.source!=='r2'||!String(result.url||'').startsWith('https://onelinesmart.com/media/'))throw new Error(result?.error||'Catalogue image upload failed. Check the R2 deployment and try again.');
+    return result.url;
   }
   function storageObjectPath(url){
     const value=String(url||'').trim();if(!value)return'';
