@@ -22,7 +22,7 @@ export async function onRequestGet(context) {
     return new Response('Invalid public catalogue request', {status:400, headers:{'Cache-Control':'no-store'}});
   }
   const cacheUrl = new URL('/api/public-catalogue', url.origin);
-  cacheUrl.search = new URLSearchParams({table,page:String(page),visibility:'241'}).toString();
+  cacheUrl.search = new URLSearchParams({table,page:String(page),visibility:'248'}).toString();
   const cacheKey = new Request(cacheUrl.toString(), {method:'GET'});
   const cache = caches.default;
   let cached; try { cached = await cache.match(cacheKey); } catch (_) {}
@@ -47,7 +47,7 @@ export async function onRequestGet(context) {
     status:200,
     headers:{
       'Content-Type':'application/json; charset=utf-8',
-      'Cache-Control':'public, max-age=0, s-maxage=30',
+      'Cache-Control':'public, max-age=0, s-maxage='+(['categories','subcategories','custom_catalog_categories'].includes(table)?120:30),
       'X-Content-Type-Options':'nosniff'
     }
   });

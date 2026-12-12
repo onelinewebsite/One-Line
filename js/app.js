@@ -76,8 +76,8 @@
     const original=String(src||fallback||'assets/product-placeholder.svg');
     const optimized=catalogueImageUrl(original);
     const defaultSrc=String(fallback||'assets/product-placeholder.svg');
-    // If a Pages Function is not deployed yet, retry the original public image URL.
-    return '<img src="'+S.esc(optimized)+'" data-origin-src="'+S.esc(original)+'" alt="'+S.esc(alt||'')+'" class="'+S.esc(cls||'')+'" loading="'+(priority?'eager':'lazy')+'" decoding="async"'+(priority?' fetchpriority="high"':'')+attrs+' onerror="if(!this.dataset.originRetried && this.dataset.originSrc && this.dataset.originSrc!==this.getAttribute(\'src\')){this.dataset.originRetried=\'1\';this.src=this.dataset.originSrc;return;}this.dataset.imageFailed=\'1\';this.onerror=null;this.src=\''+S.esc(defaultSrc)+'\'">';
+    // The media route already falls back to Supabase. Avoid a duplicate direct download.
+    return '<img src="'+S.esc(optimized)+'" data-origin-src="'+S.esc(optimized)+'" alt="'+S.esc(alt||'')+'" class="'+S.esc(cls||'')+'" loading="'+(priority?'eager':'lazy')+'" decoding="async"'+(priority?' fetchpriority="high"':'')+attrs+' onerror="if(!this.dataset.originRetried && this.dataset.originSrc && this.dataset.originSrc!==this.getAttribute(\'src\')){this.dataset.originRetried=\'1\';this.src=this.dataset.originSrc;return;}this.dataset.imageFailed=\'1\';this.onerror=null;this.src=\''+S.esc(defaultSrc)+'\'">';
   };
   function logo(compact){return '<div class="brand" aria-label="One-Line"><img class="brand-mark" src="one-line-logo.webp" alt="">'+(compact?'':'<span class="brand-copy"><b>One-Line</b><small>TOUCH SHOPPING</small></span>')+'</div>';}
   const QUARTZ_SITE='https://quartzwebsolutions.com';
@@ -2168,7 +2168,7 @@
     }
   }
   function orderImageSource(src){
-    const value=String(src||'').trim();if(!value)return'';
+    const value=String(S.cdnImageUrl(src)||'').trim();if(!value)return'';
     try{return new URL(value,location.href).href;}catch(_){return value;}
   }
   async function loadOrderImage(src){

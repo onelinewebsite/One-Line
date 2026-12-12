@@ -169,9 +169,9 @@
     // Most configuration tables fit in one page; don't issue two extra requests for them.
     const first=await cataloguePage(sb,table,0,columns),rows=[...first];
     if(first.length<CATALOGUE_PAGE_SIZE)return rows;
-    for(let page=1;page<CATALOGUE_MAX_PAGES;page+=3){
-      const group=await Promise.all([page,page+1,page+2].filter(n=>n<CATALOGUE_MAX_PAGES).map(n=>cataloguePage(sb,table,n,columns)));
-      for(const batch of group){rows.push(...batch);if(batch.length<CATALOGUE_PAGE_SIZE)return rows;}
+    for(let page=1;page<CATALOGUE_MAX_PAGES;page++){
+      const batch=await cataloguePage(sb,table,page,columns);
+      rows.push(...batch);if(batch.length<CATALOGUE_PAGE_SIZE)return rows;
     }
     throw new Error('Catalogue exceeded the supported row limit; contact the developer to expand paging.');
   }

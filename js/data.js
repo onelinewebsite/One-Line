@@ -116,12 +116,20 @@
     const cfg=window.ONE_LINE_CONFIG||{};
     const origin=String(cfg.SUPABASE_URL||'').replace(/\/$/,'');
     const bucket=String(cfg.STORAGE_BUCKET||'product-images');
-    const prefix=origin+'/storage/v1/object/public/'+bucket+'/';
-    if(!original.startsWith(prefix))return original;
-    const rest=original.slice(prefix.length).split('?')[0];
-    if(!/\.(?:png|jpe?g|webp|avif|gif)$/i.test(rest)||rest.split('/').some(x=>!x||x==='.'||x==='..'))return original;
-    // Only rewrite explicitly public Storage images, never user-private data.
-    return '/media/'+rest;
+    try{
+      const raw=original.trim();
+      if(!raw||!origin)return original;
+      const prefix='/storage/v1/object/public/'+bucket+'/';
+      const source=raw.startsWith('storage/v1/')?origin+'/'+raw:raw.startsWith('/storage/v1/')?origin+raw:raw.startsWith(bucket+'/')?origin+prefix+raw.slice(bucket.length+1):raw;
+      const u=new URL(source,location.origin+'/');
+      let path;
+      if(u.origin===origin&&u.pathname.startsWith(prefix))path=u.pathname.slice(prefix.length);
+      else if((u.origin===location.origin||u.origin==='https://onelinesmart.com')&&u.pathname.startsWith('/media/'))path=u.pathname.slice(7);
+      else return original;
+      const parts=path.split('/').map(decodeURIComponent);
+      if(parts.length<2||parts.length>8||!['custom-catalog','catalog','categories','variants','products'].includes(parts[0])||parts.some(p=>!/^[\w. -]{1,120}$/.test(p)||p==='.'||p==='..')||!/\.(?:png|jpe?g|webp|avif|gif)$/i.test(parts.at(-1)))return original;
+      return '/media/'+parts.map(encodeURIComponent).join('/');
+    }catch(_){return original;}
   }
   function getProducts(){ return volatileCatalogue.get("custom-store-products-v3")||migrateKnownAssets(load("custom-store-products-v3",[])); }
   // v41: authenticated cart and order history are never read from device cache.

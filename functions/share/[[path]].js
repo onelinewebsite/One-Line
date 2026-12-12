@@ -1,3 +1,4 @@
+import { onRequestGet as catalogueMediaGet } from '../media/[[path]].js';
 // One-Line share previews. The same route serves crawlers and the actual SPA.
 // No service-role secret, new SQL table, or Cloudflare Image Transformations required.
 const ORIGIN='https://onelinesmart.com';
@@ -37,6 +38,14 @@ function safeUrl(value){
     const p=u.hostname.split('.').map(Number);
     if(p.length===4&&p.every(n=>Number.isInteger(n)&&n>=0&&n<=255)){
       if(p[0]===0||p[0]===10||p[0]===127||p[0]>=224||(p[0]===172&&p[1]>=16&&p[1]<=31)||(p[0]===192&&p[1]===168)||(p[0]===169&&p[1]===254))return '';
+    }
+    const prefix='/storage/v1/object/public/product-images/';
+    let path;
+    if(u.origin===SUPABASE&&u.pathname.startsWith(prefix))path=u.pathname.slice(prefix.length);
+    else if(u.origin===ORIGIN&&u.pathname.startsWith('/media/'))path=u.pathname.slice(7);
+    if(path){
+      const parts=path.split('/').map(decodeURIComponent);
+      if(parts.length>=2&&parts.length<=8&&['custom-catalog','catalog','categories','variants','products'].includes(parts[0])&&parts.every(p=>/^[\w. -]{1,120}$/.test(p)&&p!=='.'&&p!=='..')&&/\.(?:png|jpe?g|webp|avif|gif)$/i.test(parts.at(-1)))return ORIGIN+'/media/'+parts.map(encodeURIComponent).join('/');
     }
     return u.toString();
   }catch{return '';}
@@ -161,13 +170,13 @@ function contentType(bytes,header){
   if(b.length>=12&&String.fromCharCode(...b.slice(4,12)).includes('ftypavif'))return 'image/avif';
   return '';
 }
-async function tryPhoto(url,request){
+async function tryPhoto(url,request,context){
   try{
     const source=safeUrl(url);if(!source)return null;
-    const response=await fetch(source,{
-      redirect:'follow',headers:{'Accept':'image/jpeg,image/png,image/webp,image/avif,image/*'},
-      cf:{cacheTtl:3600,cacheEverything:true}
-    });
+    const media=new URL(source);
+    const response=media.origin===ORIGIN&&media.pathname.startsWith('/media/')
+      ?await catalogueMediaGet({request:new Request(media.href),params:{path:media.pathname.slice(7).split('/').map(decodeURIComponent)},env:context.env,waitUntil:p=>context.waitUntil(p)})
+      :await fetch(source,{redirect:'follow',headers:{'Accept':'image/jpeg,image/png,image/webp,image/avif,image/*'},cf:{cacheTtl:3600,cacheEverything:true}});
     if(!response.ok)return null;
     const length=Number(response.headers.get('content-length')||0);
     // This limit is only a safe bound for a social preview response, not an upload restriction.
@@ -188,18 +197,18 @@ async function tryPhoto(url,request){
     }});
   }catch(_){return null;}
 }
-async function proxyImage(request,type,id,row,env){
+async function proxyImage(request,type,id,row,env,context){
   const own=imageCandidates(type,row);
   // Primary card/category picture first; try existing fallback photos on broken URLs.
   const social=new URL(request.url).searchParams.get('social')==='1';
   const ordered=social?[...own.filter(u=>/\.(?:jpe?g|png)(?:[?#]|$)/i.test(new URL(u).pathname)),...own.filter(u=>!/\.(?:jpe?g|png)(?:[?#]|$)/i.test(new URL(u).pathname))]:own;
   for(const url of ordered.slice(0,6)){
-    const result=await tryPhoto(url,request);if(result)return result;
+    const result=await tryPhoto(url,request,context);if(result)return result;
   }
   // Only fetch other existing item photos if no main/gallery/variant photo worked.
   const related=await relatedImageCandidates(type,row,id,env);
   for(const url of related.filter(url=>!own.includes(url)).slice(0,6)){
-    const result=await tryPhoto(url,request);if(result)return result;
+    const result=await tryPhoto(url,request,context);if(result)return result;
   }
   return serveLogo(request,env);
 }
@@ -212,7 +221,8 @@ async function serveLogo(request,env){
     return new Response(request.method==='HEAD'?null:fallback.body,{status:200,headers:h});
   }catch(_){return new Response('Image unavailable',{status:503,headers:{'Cache-Control':'no-store'}});}
 }
-export async function onRequestGet({request,params,env}){
+export async function onRequestGet(context){
+  const {request,params,env}=context;
   const seg=(Array.isArray(params.path)?params.path:String(params.path||'').split('/')).filter(Boolean);
   const img=seg[0]==='image';const [type,id]=img?seg.slice(1):seg;
   if(!img&&type==='design'&&seg.length===2&&valid(id))return Response.redirect(ORIGIN+'/#customize',302);
@@ -226,7 +236,7 @@ export async function onRequestGet({request,params,env}){
       const fallback={id,[TYPES[type].title]:'One-Line Touch Shopping',description:'Discover custom apparel at One-Line Touch Shopping.'};
       return servePage(request,type,id,fallback,env||{});
     }
-    if(img)return proxyImage(request,type,id,row,env||{});
+    if(img)return proxyImage(request,type,id,row,env||{},context);
     return servePage(request,type,id,row,env||{});
   }catch(e){
     if(img)return serveLogo(request,env||{});

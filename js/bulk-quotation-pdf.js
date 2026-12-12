@@ -17,7 +17,7 @@
   }
   async function catalogueImage(source){
     const optimized=window.OneLineStore?.cdnImageUrl?.(source)||source;
-    try{return await image(optimized);}catch(err){if(optimized!==source)return image(source);throw err;}
+    return image(optimized);
   }
   function contain(ctx,im,x,y,w,h){
     const ratio=Math.min(w/im.naturalWidth,h/im.naturalHeight);

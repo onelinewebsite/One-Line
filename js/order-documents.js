@@ -76,7 +76,7 @@ async function documentImage(src){
  if(!src||typeof document==='undefined')return null;
  try{
   const img=new Image();img.crossOrigin='anonymous';img.decoding='async';
-  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src;});
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=window.OneLineStore?.cdnImageUrl?.(src)||src;});
   if(!img.naturalWidth||!img.naturalHeight)return null;
   const canvas=document.createElement('canvas'),scale=Math.min(1,1100/img.naturalWidth,1100/img.naturalHeight);
   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));

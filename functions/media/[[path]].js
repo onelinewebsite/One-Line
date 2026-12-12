@@ -18,7 +18,7 @@ export async function onRequestGet(context){
   const eligible=pieces.length>=2&&FOLDERS.has(pieces[0]);
   const bucket=eligible?env?.CATALOGUE_IMAGES:null;
   const immutable=UUID_IMAGE.test(filename);
-  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v2');
+  const cacheKey=new Request(new URL(request.url).origin+'/media/'+encoded+'?media-version=r2-v3');
   const cache=caches.default;
   try{const hit=await cache.match(cacheKey);if(hit)return hit;}catch(_){}
   const remember=result=>{
@@ -43,16 +43,22 @@ export async function onRequestGet(context){
   // UUID names are generated afresh by the uploader. Copy only these immutable
   // objects on first use, never overwrite an existing R2 object or delete Supabase data.
   const length=Number(upstream.headers.get('content-length')||0);
-  if(bucket&&immutable&&length>0&&length<=MAX_COPY){
+  if(bucket&&immutable&&length<=MAX_COPY&&upstream.body){
+    // Return the original stream to the visitor; bounded background copy also
+    // handles responses without Content-Length. Never overwrite an existing key.
     try{
-      const bytes=await upstream.arrayBuffer();
-      if(bytes.byteLength<=MAX_COPY){
-        // Await the write before returning a cached response so the next request
-        // can use R2. A failed write must never break image delivery.
-        try{await bucket.put(key,bytes,{httpMetadata:{contentType:actual},onlyIf:{etagDoesNotMatch:'*'}});}catch(_){}
-      }
-      return remember(response(bytes,actual,'supabase',300));
-    }catch(_){return failure('Image unavailable',502);}
+      const reader=upstream.clone().body.getReader();
+      const copy=async()=>{
+        const chunks=[];let total=0;
+        try{
+          while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_COPY){void reader.cancel().catch(()=>{});return;}chunks.push(value);}
+          if(!total)return;
+          const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+          await bucket.put(key,bytes,{httpMetadata:{contentType:actual},onlyIf:{etagDoesNotMatch:'*'}});
+        }catch(_){}finally{try{reader.releaseLock();}catch(_){}}
+      };
+      context.waitUntil(copy());
+    }catch(_){}
   }
   return remember(response(upstream.body,actual,'supabase',300));
 }
