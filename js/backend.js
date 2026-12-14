@@ -47,7 +47,7 @@
     const sb=supa();if(!sb)throw new Error('Supabase is not configured yet.');
     if(!auth){
       let directError=null;
-      try{return await invokePublicDirect(name,body);}catch(err){if(err?.fromServer)throw err;if(name==='place-order')throw new Error('Order status is uncertain because the network disconnected. Check My Orders before trying again.');directError=err;}
+      try{return await invokePublicDirect(name,body);}catch(err){if(err?.fromServer)throw err;if(name==='place-order')throw new Error(body?.guestIdCard?'Order status is uncertain because the network disconnected. Contact One-Line before trying again to avoid a duplicate order.':'Order status is uncertain because the network disconnected. Check My Orders before trying again.');directError=err;}
       try{
         const {data,error}=await sb.functions.invoke(name,{body});
         if(error)throw error;if(data?.error)throw new Error(data.error);return data;
@@ -326,7 +326,7 @@
     return invoke('customer-account',{token:s.token,action:'cart_mutate',operation:String(operation||''),itemKey:String(itemKey||item?.key||''),item:item||null},false);
   }
   async function validateRedeem(redeemCode,subtotal){const s=session();if(!s?.token)throw new Error('Verify your number first.');return invoke('place-order',{action:'validate_redeem',token:s.token,redeemCode,subtotal},false);}
-  async function placeOrder(payload){const s=session();if(!s?.token)throw new Error('Please verify your phone number first.');const data=await invoke('place-order',{token:s.token,...payload},false);return data?.order||data;}
+  async function placeOrder(payload){const s=session();if(payload?.guestIdCard===true){const items=payload.items;if(!payload.directOrder||!Array.isArray(items)||items.length!==1||items[0]?.itemType!=='uniform_order'||items[0]?.design?.kind!=='id_card_order')throw new Error('Guest checkout is only available for ID cards.');const data=await invoke('place-order',{guestIdCard:true,directOrder:true,items},false);if(!data?.ok||!data?.order?.orderCode)throw new Error('Order confirmation was not received. Contact One-Line before trying again.');return data.order;}if(!s?.token)throw new Error('Please verify your phone number first.');const data=await invoke('place-order',{token:s.token,...payload},false);return data?.order||data;}
   async function customerAssignedCatalogue(){const s=session();if(!s?.token)return {categories:[],items:[]};return invoke('customer-catalogue',{token:s.token},false);}
   async function customerLoginWithId(loginId){
     const data=await invoke('customer-login-id',{loginId:String(loginId||'').trim()},false);

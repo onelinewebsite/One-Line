@@ -294,10 +294,58 @@ async function persistTeamDesignAssets(db:any,customerId:string,raw:any){
 }
 function makeOrderCode(){const d=new Date(),stamp=String(d.getUTCFullYear()).slice(-2)+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0'),random=crypto.randomUUID().replace(/-/g,'').slice(0,6).toUpperCase();return`OL-${stamp}-${random}`}
 
+// Guest checkout is deliberately limited to a single publicly orderable ID card item.
+// No customer account or session is created; the existing atomic RPC accepts a null customer ID.
+async function placeGuestIdCard(body:any){
+  if(body.directOrder!==true||!Array.isArray(body.items)||body.items.length!==1||body.items[0]?.itemType!=='uniform_order'||body.items[0]?.design?.kind!=='id_card_order')throw new Error('Guest checkout is only available for ID cards.');
+  if(body.action||body.redeemCode||body.deliveryAddressId)throw new Error('Invalid guest ID card checkout.');
+  const db=admin(),item=normalizeOrderItem(body.items[0]),itemId=String(item.design?.itemId||'');
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(itemId))throw new Error('Invalid ID card item.');
+  const saved=await db.from('custom_catalog_items').select('*').eq('id',itemId).maybeSingle();
+  if(saved.error)throw new Error('Could not verify the ID card item. Try again.');
+  if(!saved.data||saved.data.active!==true||String(saved.data.category_id).toLowerCase()===DISPLAY_ONLY_CATEGORY_ID)throw new Error('This ID card item is unavailable.');
+  const cat=await db.from('custom_catalog_categories').select('*').eq('id',saved.data.category_id).maybeSingle();
+  if(cat.error)throw new Error('Could not verify the ID card category. Try again.');
+  if(!isIdCardCategory(cat.data)||cat.data.access_restricted===true||!(cat.data.active===true||cat.data.shareable===true))throw new Error('This ID card is not available for guest ordering.');
+  // Passing no customer ID rejects any supplied private photo reference; only fresh validated JPEGs are accepted.
+  const checked=validateIdCardOrder(saved.data,cat.data,item),design=checked.design;
+  const fields=design.idCardFields.filter((field:any)=>field.type==='image');
+  const refs=new Map<string,string>(),uploaded:string[]=[],folder=crypto.randomUUID();
+  let rpcStarted=false;
+  try{
+    for(const row of design.idCardEntries){for(const field of fields){
+      const photo=row[field.id];if(!photo)continue;
+      let ref=refs.get(photo);
+      if(!ref){
+        const decoded=decodeDataUrl(photo);if(!decoded||decoded.type!=='image/jpeg'||decoded.bytes.length>260000)throw new Error('Invalid ID card photo.');
+        const path=folder+'/'+crypto.randomUUID()+'.jpg';
+        const result=await db.storage.from('id-card-photos').upload(path,decoded.bytes,{contentType:'image/jpeg',cacheControl:'0',upsert:false});
+        if(result.error)throw new Error('Could not securely upload an ID card photo. Try again.');
+        uploaded.push(path);ref='id-card-photo:'+path;refs.set(photo,ref);
+      }
+      row[field.id]=ref;
+    }}
+    // No guest identity, phone, address, payment or arbitrary cart items are accepted.
+    rpcStarted=true;
+    const placed=await db.rpc('place_bulk_order',{p_customer_id:null,p_customer_name:'',p_phone:'',p_address:'',p_business:'',p_delivery:'',p_payment:'',p_items:[checked]});
+    if(placed.error){
+      // A database SQL error rolls back; an uncertain transport response must not delete photos from a possibly committed order.
+      if(/^[0-9A-Z]{5}$/.test(String(placed.error.code||''))&&!String(placed.error.code).startsWith('08')&&String(placed.error.code)!=='57014')rpcStarted=false;
+      throw new Error(rpcStarted?'Order status is uncertain. Contact One-Line before trying again.':'Could not place the ID card order. Please try again.');
+    }
+    if(!placed.data?.id||!placed.data?.orderCode)throw new Error('Order status is uncertain. Contact One-Line before trying again.');
+    return json({ok:true,order:{id:placed.data.id,orderCode:placed.data.orderCode,total:placed.data.total,status:placed.data.status},guest:true});
+  }catch(error){
+    if(!rpcStarted&&uploaded.length){try{await db.storage.from('id-card-photos').remove(uploaded);}catch(_){/* preserve original error */}}
+    if(rpcStarted)throw new Error('Order status is uncertain. Contact One-Line before trying again.');
+    throw error;
+  }
+}
+
 Deno.serve(async(req)=>{
   if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
   try{
-    const body=await req.json(),s=await resolveCustomerSession(String(body.token||''));if(!s)return json({error:'Session expired. Verify your number again.'},401);const db=admin(),customer=(s as any).customers||{},details=body.details||body;
+    const body=await req.json();if(body?.guestIdCard===true){if(new TextEncoder().encode(JSON.stringify(body)).length>8*1024*1024)throw new Error('This order is too large. Submit the ID cards in smaller batches.');return await placeGuestIdCard(body);}const s=await resolveCustomerSession(String(body.token||''));if(!s)return json({error:'Session expired. Verify your number again.'},401);const db=admin(),customer=(s as any).customers||{},details=body.details||body;
     if(body.action==='validate_redeem'){const code=String(body.redeemCode||'').trim().toUpperCase(),gross=Number(body.subtotal||0);if(!/^[A-Z0-9_-]{3,32}$/.test(code)||!Number.isFinite(gross)||gross<=0)return json({error:'Enter a valid code and select items first.'},400);const q=await db.from('redeem_codes').select('*').eq('code',code).maybeSingle();if(q.error)throw q.error;const v=q.data;if(!v||!v.active||v.expires_at&&new Date(v.expires_at).getTime()<=Date.now()||v.max_uses!==null&&v.used_count>=v.max_uses||gross<Number(v.min_order_total||0))return json({error:'Code is invalid, expired, or not eligible for this order.'},400);const uq=await db.from('redeem_redemptions').select('id',{count:'exact',head:true}).eq('customer_id',s.customer_id).eq('redeem_code_id',v.id);if(uq.error)throw uq.error;if(Number(uq.count||0)>=Number(v.per_customer_limit||1))return json({error:'This code has already been used on your account.'},400);return json({ok:true,code:v.code,discount:Math.min(gross,Number(v.amount||0)),preview:true});}
     const cartQ=await db.from('customer_carts').select('items').eq('customer_id',s.customer_id).maybeSingle();if(cartQ.error)throw cartQ.error;const serverCart=Array.isArray(cartQ.data?.items)?cartQ.data.items:[],directOrder=body.directOrder===true,browserItems=Array.isArray(body.items)?body.items:[],sourceItems=directOrder?browserItems:(serverCart.length?serverCart:browserItems);let items=sourceItems.map(normalizeOrderItem);
     if(!directOrder&&browserItems.length){
