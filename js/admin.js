@@ -185,12 +185,37 @@
       window.scrollTo(0,0);
     }
   });
+  const idCardPhotoRequest=requested==='admin'?new URLSearchParams(location.hash.slice(1)):null;
+  const isIdCardPhotoPage=!!idCardPhotoRequest?.has('idCardPhoto');
+  let photoPageAttempted=false,photoPageBusy=false,photoPageMessage='';
+  function renderIdCardPhotoPage(){
+    root.innerHTML='<main class="portal-gate"><section class="portal-gate-card"><img src="one-line-logo.webp" alt="One-Line"><h1>Download ID card photo</h1><p aria-live="polite" id="idCardPhotoMessage">'+esc(photoPageMessage||'Preparing private photo…')+'</p><button class="primary-btn" type="button" id="idCardPhotoRetry" '+(photoPageBusy?'disabled':'')+'>Download photo</button><a class="portal-back" href="/admin.html">Open admin portal</a></section></main>';
+    root.querySelector('#idCardPhotoRetry')?.addEventListener('click',()=>void downloadLinkedIdCardPhoto());
+    if(!photoPageAttempted){photoPageAttempted=true;void downloadLinkedIdCardPhoto();}
+  }
+  async function downloadLinkedIdCardPhoto(){
+    if(photoPageBusy||requested!=='admin'||state.profile?.role!=='admin')return;
+    const owner=state.profile;photoPageBusy=true;photoPageMessage='Preparing private photo…';renderIdCardPhotoPage();
+    try{
+      const id=idCardPhotoRequest.get('idCardPhoto'),rowRaw=idCardPhotoRequest.get('row'),fieldRaw=idCardPhotoRequest.get('field');
+      if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id||'')||!/^\d+$/.test(rowRaw||'')||!/^\d+$/.test(fieldRaw||''))throw new Error('Invalid ID card photo link.');
+      const result=await sb().from('order_items').select('id,design_json').eq('id',id).maybeSingle();
+      if(result.error)throw result.error;
+      const d=result.data?.design_json,rowIndex=Number(rowRaw),fieldIndex=Number(fieldRaw),fields=d?.idCardFields||[],rows=d?.idCardEntries||[],field=fields[fieldIndex],src=rows[rowIndex]?.[field?.id];
+      if(d?.kind!=='id_card_order'||field?.type!=='image'||!(S.idCardPhotoRef(src)||S.idCardPhoto(src)))throw new Error('Photo not found or order no longer available.');
+      const blob=await sourceBlob(src),name=S.idCardPhotoFileNames(fields,rows)[rowIndex]?.[field.id];
+      if(state.profile!==owner||state.profile?.role!=='admin')throw new Error('Admin session changed. Sign in again.');
+      downloadBlob(blob,name+'.'+idCardImageExtension(blob));photoPageMessage='Photo ready: '+name+'.'+idCardImageExtension(blob)+'. If it did not download, tap Download photo.';
+    }catch(err){photoPageMessage=err.message||'Could not download photo. Please try again.';}
+    finally{photoPageBusy=false;if(state.profile===owner)renderIdCardPhotoPage();}
+  }
   function render(){
     if(!B?.configured?.()){root.innerHTML=setupScreen();return;}
     if(state.loading&&!state.profile){root.innerHTML=adminLoader('Loading portal');return;}
     if(!state.profile){root.innerHTML=loginScreen();bind();return;}
     if(!roleOkay()){root.innerHTML=wrongPortal();bind();return;}
     if(state.loading){root.innerHTML=adminLoader('Loading live data');return;}
+    if(isIdCardPhotoPage){renderIdCardPhotoPage();return;}
     root.innerHTML=shell();bind();renderToast();rememberPortalScreen();
   }
   // Search results update without replacing the focused input. Replacing root.innerHTML
@@ -1117,6 +1142,35 @@
   function downloadBlob(blob,name){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   async function sourceToPngData(src){const blob=await sourceBlob(src),url=URL.createObjectURL(blob);try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(new Error('Could not open design image.'));im.src=url;});const canvas=document.createElement('canvas');canvas.width=im.naturalWidth;canvas.height=im.naturalHeight;canvas.getContext('2d').drawImage(im,0,0);return {data:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};}finally{URL.revokeObjectURL(url);}}
   function safeFileName(value){return String(value||'file').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'file';}
+  function idCardNames(lines){
+    return lines.flatMap(l=>{const d=l.design_json||{};return d.kind==='id_card_order'?(d.idCardEntries||[]).map((row,i)=>S.idCardPersonName(d.idCardFields||[],row,i)):[];});
+  }
+  function idCardOnlyLines(lines){return lines.length>0&&lines.every(l=>l.design_json?.kind==='id_card_order');}
+  function orderPersonName(o,lines=orderLines(o.id)){
+    const names=idCardNames(lines);return names[0]||o.customer_name||o.business||'Customer';
+  }
+  function personFileBase(value,fallback='Card'){
+    let name=Array.from(String(value||'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'')).slice(0,80).join('').replace(/[. ]+$/g,'');
+    if(/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))name='_'+name;
+    return name||fallback;
+  }
+  function orderPersonFile(o,lines=orderLines(o.id)){return idCardOnlyLines(lines)?personFileBase(orderPersonName(o,lines),'Card'):'';}
+  function idCardDocumentOrder(o,lines){
+    if(!idCardOnlyLines(lines))return o;
+    const name=orderPersonName(o,lines);
+    return {...o,customer_name:name,metadata:{...(o.metadata||{}),deliveryRecipient:{...(o.metadata?.deliveryRecipient||{}),name}}};
+  }
+  function cardPersonFiles(fields,rows){
+    const used=new Set();
+    return rows.map((row,i)=>{const base=personFileBase(S.idCardPersonName(fields,row,i),'Card '+(i+1));let name=base,n=2;while(used.has(name.toLocaleLowerCase()))name=base+' ('+(n++)+')';used.add(name.toLocaleLowerCase());return name;});
+  }
+  function idCardImageExtension(blob){return ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif'})[blob.type]||'jpg';}
+  const ID_CARD_LINK=Symbol('private ID card image link');
+  function idCardPhotoLink(line,rowIndex,fieldIndex){
+    const url=new URL('/admin.html',location.origin);
+    url.hash=new URLSearchParams({idCardPhoto:String(line.id),row:String(rowIndex),field:String(fieldIndex)}).toString();
+    return {[ID_CARD_LINK]:url.href};
+  }
   function downloadText(text,name,type='application/json'){downloadBlob(new Blob([text],{type:type+';charset=utf-8'}),name);}
   function orderById(id){return (state.view==='idCardOrders'?state.idCardOrders:state.orders).find(o=>String(o.id)===String(id));}
   function enquiryById(id){return state.enquiries.find(e=>String(e.id)===String(id));}
@@ -1140,7 +1194,7 @@
   function orderTypeKey(o){const types=orderTypeKeys(o);return types.length===1?types[0]:'mixed';}
   function orderTypeLabel(o){const types=orderTypeKeys(o);return types.length===1?ORDER_TYPE_LABELS[types[0]]:types.map(t=>ORDER_TYPE_LABELS[t]).join(' / ');}
   function orderLineLabel(l){if(l.design_json?.kind==='id_card_order')return 'ID Card';if(l.item_type==='printable_order')return 'Ready Stock Printable';if(l.design_json?.catalogueSection==='ready')return 'Ready Made';if(l.item_type==='uniform_order'){const d=l.design_json||{};return ORDER_TYPE_LABELS[d.categoryMode==='uniform'||(!d.categoryMode&&/uniform/i.test(d.categoryName||''))?'uniform':'catalogue'];}return ORDER_TYPE_LABELS[({custom_design:'designer',team_design:'team',custom_catalog_enquiry:'enquiries',product:'ready'})[String(l.item_type||'')]]||'Ready Made';}
-  function orderExportObject(order){return {...order,order_type:orderTypeLabel(order),order_items:orderLines(order.id).map(line=>({...line,order_type:orderLineLabel(line)}))};}
+  function orderExportObject(order){const lines=orderLines(order.id);return {...order,...(idCardNames(lines).length?{ordered_person_name:orderPersonName(order,lines),cardholder_names:idCardNames(lines)}:{}),order_type:orderTypeLabel(order),order_items:lines.map(line=>({...line,order_type:orderLineLabel(line)}))};}
   function enquiryExportObject(e){return {...e};}
   function pdfLines(doc,lines,startY=20){let y=startY;doc.setFont('helvetica','normal');doc.setFontSize(9);for(const raw of lines){const parts=doc.splitTextToSize(String(raw??''),180);if(y+parts.length*5>282){doc.addPage();y=18;}doc.text(parts,14,y);y+=Math.max(5,parts.length*5);}return y;}
   function customFinalSource(d,side){return side==='back'?(d?.backCompositeUrl||d?.backCompositeDataUrl||''):(d?.frontCompositeUrl||d?.frontCompositeDataUrl||'');}
@@ -1152,18 +1206,18 @@
   async function renderStoredCustomSide(design,side){const garment=side==='back'?(design?.garmentBackImage||design?.garmentImage):design?.garmentImage;if(!garment)return'';const im=await loadAdminImage(garment),size=1000,canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;const ctx=canvas.getContext('2d',{alpha:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';const ratio=Math.min(size/im.naturalWidth,size/im.naturalHeight),dw=im.naturalWidth*ratio,dh=im.naturalHeight*ratio,dx=(size-dw)/2,dy=(size-dh)/2;ctx.save();ctx.filter='grayscale(1)';ctx.drawImage(im,dx,dy,dw,dh);ctx.restore();const tint=document.createElement('canvas');tint.width=size;tint.height=size;const tx=tint.getContext('2d',{alpha:true});tx.drawImage(im,dx,dy,dw,dh);tx.globalCompositeOperation='source-in';tx.fillStyle=S.palette?.[design?.garmentColor]||design?.garmentColor||'#192a45';tx.fillRect(0,0,size,size);ctx.save();ctx.globalAlpha=.88;ctx.globalCompositeOperation='multiply';ctx.drawImage(tint,0,0);ctx.restore();const surface=S.surfaceDesign?.(design,side)||{},layers=Array.isArray(surface.layers)?surface.layers:[],zone=side==='back'?{cx:.5,cy:.47,w:.33,h:.45}:{cx:.5,cy:.47,w:.31,h:.43},zw=size*zone.w,zh=size*zone.h,zx=size*zone.cx-zw/2,zy=size*zone.cy-zh/2;for(const layer of layers){const pos=layer?.position||{x:50,y:50},x=zx+zw*(Number(pos.x||0)/100),y=zy+zh*(Number(pos.y||0)/100),rotation=Number(layer?.rotation||0)*Math.PI/180,displayPct=Number(layer?.displaySizePct||0),pricedPct=Number(layer?.pricingWidthPct||0);ctx.save();ctx.translate(x,y);ctx.rotate(rotation);if(layer?.type==='image'){const src=layer.imageUrl||layer.src||layer.originalImageUrl||'';if(src)try{const art=await loadAdminImage(src),width=displayPct>0?size*displayPct/100:pricedPct>0?size*pricedPct/100:zw*Math.max(.01,Number(layer.scale||38))/100,height=width*(art.naturalHeight/Math.max(1,art.naturalWidth));ctx.drawImage(art,-width/2,-height/2,width,height);}catch(_){}}else if(layer?.type==='text'){let fontSize=displayPct>0?size*displayPct/100:Math.max(6,zw*Math.max(.01,Number(layer.scale||18))/100);ctx.fillStyle=layer.color||'#fff';ctx.font='900 '+fontSize+'px '+JSON.stringify(layer.font||'Impact');if(!(displayPct>0)&&pricedPct>0){const measured=Math.max(1,ctx.measureText(String(layer.value||'')).width),target=size*pricedPct/100;fontSize=Math.max(6,fontSize*(target/measured));ctx.font='900 '+fontSize+'px '+JSON.stringify(layer.font||'Impact');}ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(layer.value||''),0,0);}ctx.restore();}return canvas.toDataURL('image/webp',.92);}
   function webAssetUrl(src){const value=String(src||'');return /^https?:\/\//i.test(value)?value:'';}
   async function hydrateAccurateCustomOrderPreviews(){for(const node of root.querySelectorAll('[data-custom-accurate-preview]')){const found=teamOrderLineByIds(node.dataset.customAccuratePreview,node.dataset.lineId),d=found.line?.design_json||{},side=node.dataset.customSide||'front';if(found.line?.item_type!=='custom_design')continue;try{const src=await renderStoredCustomSide(d,side);if(src)node.src=src;}catch(_){}}}
-  function orderDetailsText(o){const lines=orderLines(o.id),rows=[`ORDER #${o.order_code||o.id}`,`Account: ${o.metadata?.account?.name||o.customer_name||'Customer'}`,`Account phone: ${o.metadata?.account?.phone||o.phone||''}`,`Recipient: ${o.metadata?.deliveryRecipient?.name||o.customer_name||''}`,`Delivery phone: ${o.metadata?.deliveryRecipient?.phone||o.phone||''}`,`Date: ${new Date(o.created_at).toLocaleString()}`,`Status: ${o.status||''}`,`Order type: ${orderTypeLabel(o)}`,`Delivery: ${o.delivery||''}`,`Payment: ${o.payment||''}`,`Address: ${o.address||''}`,`Total: ${money(o.total||0)}`,...(o.metadata?.redeem?.code?[`Redeem code: ${o.metadata.redeem.code}`,`Discount: -${money(o.metadata.redeem.discount||0)}`,`Before discount: ${money(o.metadata.redeem.subtotal||0)}`]:[]),'','ITEMS'];for(const [i,l] of lines.entries()){rows.push(`${i+1}. ${l.item_name||'Item'} | ${l.item_code||''} | Qty ${Number(l.qty||1)} | ${money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))}`);const d=l.design_json||{};if(l.item_type==='custom_design'){rows.push(`   Garment: ${d.garmentType||d.model||''} | Cloth: ${d.materialQuality||''} | Colour: ${d.garmentColor||''} | Print: ${d.printType||''}`);const sizes=Object.entries(d.sizeQuantities||{}).filter(([,q])=>Number(q)>0).map(([sz,q])=>`${sz} x ${q}`).join(', ');if(sizes)rows.push('   Sizes: '+sizes);}if(l.item_type==='jersey_order'&&Array.isArray(d.selectedPrints)&&d.selectedPrints.length){rows.push(`   Fabric: ${d.fabricName||''} | Quality: ${d.quality||''}`);for(const z of d.jerseySizes||[])rows.push(`   Size ${z.size} x ${z.qty} @ ${money(z.rate)}`);for(const v of d.selectedPrints)rows.push(`   Print ${v.name} / ${v.sizeLabel} x ${v.qty}${d.printsPerGarment!==undefined?' per garment':''} @ ${money(v.rate)}`);rows.push(`   Garments ${money(d.garmentTotal||0)} + Prints ${money(d.printsTotal||0)} = ${money(d.totalAmount||0)}`);}if(l.item_type==='printable_order'){rows.push(`   Fabric: ${d.fabricName||''} | Quality: ${d.quality||''}`);for(const z of d.printableSizes||[])rows.push(`   Size ${z.size} x ${z.qty} @ ${money(z.rate||0)}${z.width_cm!==null&&z.width_cm!==undefined?' | Width '+adminInches(z.width_cm)+' in':''}${z.length_cm!==null&&z.length_cm!==undefined?' | Length '+adminInches(z.length_cm)+' in':''}`);for(const v of d.selectedPrints||[])rows.push(`   Print ${v.name} / ${v.sizeLabel||(v.size==='Standard'?'Logo Size':'Name Size')} x ${v.qty}${d.printsPerGarment!==undefined?' per garment':''} @ ${money(v.rate)}`);rows.push(`   Garments ${money(d.garmentTotal||0)} + Prints ${money(d.printsTotal||0)} = ${money(d.totalAmount||0)}`);}if(l.item_type==='team_design'){rows.push(`   Team players: ${(d.roster||[]).length}`);}if(d.kind==='id_card_order'){rows.push('   ID Card variant: '+(d.variantName||''));for(const [i,row] of (d.idCardEntries||[]).entries()){rows.push('   Card '+(i+1));for(const field of d.idCardFields||[]){const val=row[field.id]||'';rows.push('     '+field.title+': '+(field.type==='image'?(val?'Photo included in order files':'—'):(val||'—')));}}}else if(l.item_type==='uniform_order'){const items=(d.selectedItems||[]);if(items.length){rows.push('   Uniform items: '+items.map(x=>x.name).filter(Boolean).join(' + '));for(const x of items){const sizes=Object.entries(x.sizeQuantities||{}).filter(([,q])=>Number(q)>0).map(([sz,q])=>`${sz} x ${q}`).join(', ');if(sizes)rows.push(`   ${x.name||'Item'} sizes: ${sizes}`);if(x.detailTitle)rows.push('   Title: '+x.detailTitle);if(x.detailDescription)rows.push('   Description: '+x.detailDescription);}}}}return rows.join('\n');}
+  function orderDetailsText(o){const lines=orderLines(o.id),rows=[`ORDER #${o.order_code||o.id}`,...(idCardNames(lines).length?[`Ordered person: ${orderPersonName(o,lines)}`]:[]),`Account: ${o.metadata?.account?.name||o.customer_name||'Customer'}`,`Account phone: ${o.metadata?.account?.phone||o.phone||''}`,`Recipient: ${o.metadata?.deliveryRecipient?.name||o.customer_name||''}`,`Delivery phone: ${o.metadata?.deliveryRecipient?.phone||o.phone||''}`,`Date: ${new Date(o.created_at).toLocaleString()}`,`Status: ${o.status||''}`,`Order type: ${orderTypeLabel(o)}`,`Delivery: ${o.delivery||''}`,`Payment: ${o.payment||''}`,`Address: ${o.address||''}`,`Total: ${money(o.total||0)}`,...(o.metadata?.redeem?.code?[`Redeem code: ${o.metadata.redeem.code}`,`Discount: -${money(o.metadata.redeem.discount||0)}`,`Before discount: ${money(o.metadata.redeem.subtotal||0)}`]:[]),'','ITEMS'];for(const [i,l] of lines.entries()){rows.push(`${i+1}. ${l.item_name||'Item'} | ${l.item_code||''} | Qty ${Number(l.qty||1)} | ${money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))}`);const d=l.design_json||{};if(l.item_type==='custom_design'){rows.push(`   Garment: ${d.garmentType||d.model||''} | Cloth: ${d.materialQuality||''} | Colour: ${d.garmentColor||''} | Print: ${d.printType||''}`);const sizes=Object.entries(d.sizeQuantities||{}).filter(([,q])=>Number(q)>0).map(([sz,q])=>`${sz} x ${q}`).join(', ');if(sizes)rows.push('   Sizes: '+sizes);}if(l.item_type==='jersey_order'&&Array.isArray(d.selectedPrints)&&d.selectedPrints.length){rows.push(`   Fabric: ${d.fabricName||''} | Quality: ${d.quality||''}`);for(const z of d.jerseySizes||[])rows.push(`   Size ${z.size} x ${z.qty} @ ${money(z.rate)}`);for(const v of d.selectedPrints)rows.push(`   Print ${v.name} / ${v.sizeLabel} x ${v.qty}${d.printsPerGarment!==undefined?' per garment':''} @ ${money(v.rate)}`);rows.push(`   Garments ${money(d.garmentTotal||0)} + Prints ${money(d.printsTotal||0)} = ${money(d.totalAmount||0)}`);}if(l.item_type==='printable_order'){rows.push(`   Fabric: ${d.fabricName||''} | Quality: ${d.quality||''}`);for(const z of d.printableSizes||[])rows.push(`   Size ${z.size} x ${z.qty} @ ${money(z.rate||0)}${z.width_cm!==null&&z.width_cm!==undefined?' | Width '+adminInches(z.width_cm)+' in':''}${z.length_cm!==null&&z.length_cm!==undefined?' | Length '+adminInches(z.length_cm)+' in':''}`);for(const v of d.selectedPrints||[])rows.push(`   Print ${v.name} / ${v.sizeLabel||(v.size==='Standard'?'Logo Size':'Name Size')} x ${v.qty}${d.printsPerGarment!==undefined?' per garment':''} @ ${money(v.rate)}`);rows.push(`   Garments ${money(d.garmentTotal||0)} + Prints ${money(d.printsTotal||0)} = ${money(d.totalAmount||0)}`);}if(l.item_type==='team_design'){rows.push(`   Team players: ${(d.roster||[]).length}`);}if(d.kind==='id_card_order'){rows.push('   ID Card variant: '+(d.variantName||''));for(const [i,row] of (d.idCardEntries||[]).entries()){rows.push('   Card '+(i+1)+': '+S.idCardPersonName(d.idCardFields||[],row,i));for(const field of d.idCardFields||[]){const val=row[field.id]||'';rows.push('     '+field.title+': '+(field.type==='image'?(val?'Photo included in order files':'—'):(val||'—')));}}}else if(l.item_type==='uniform_order'){const items=(d.selectedItems||[]);if(items.length){rows.push('   Uniform items: '+items.map(x=>x.name).filter(Boolean).join(' + '));for(const x of items){const sizes=Object.entries(x.sizeQuantities||{}).filter(([,q])=>Number(q)>0).map(([sz,q])=>`${sz} x ${q}`).join(', ');if(sizes)rows.push(`   ${x.name||'Item'} sizes: ${sizes}`);if(x.detailTitle)rows.push('   Title: '+x.detailTitle);if(x.detailDescription)rows.push('   Description: '+x.detailDescription);}}}}return rows.join('\n');}
   function ensurePdfSpace(doc,y,need=12){if(y+need>282){doc.addPage();return 18;}return y;}
   function pdfLink(doc,label,url,y){const target=webAssetUrl(url);if(!target)return y;doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(100,17,111);doc.textWithLink(label,14,y,{url:target});doc.setTextColor(0,0,0);return y+5;}
   async function addPdfImage(doc,label,src,x,y,maxW=82,maxH=92){if(!src)return null;try{const im=await sourceToPngData(src),ratio=Math.min(maxW/im.width,maxH/im.height),w=im.width*ratio,h=im.height*ratio;doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text(label,x,y);doc.addImage(im.data,'PNG',x,y+4,w,h);return {width:w,height:h};}catch(_){return null;}}
-  async function buildOrderPdf(id){const o=orderById(id);if(!o)throw new Error('Order not found.');const doc=await window.OneLineShippingPdf(o,orderLines(o.id));return{doc,order:o,filename:'shipping-label-'+safeFileName(o.order_code||o.id)+'.pdf'};}
+  async function buildOrderPdf(id){const o=orderById(id);if(!o)throw new Error('Order not found.');const lines=orderLines(o.id),doc=await window.OneLineShippingPdf(idCardDocumentOrder(o,lines),lines);return{doc,order:o,filename:(orderPersonFile(o)||'shipping-label-'+safeFileName(o.order_code||o.id))+'.pdf'};}
   async function buildQuotationPdf(id){
     const order=orderById(id);
     if(!order)throw new Error('Order not found.');
     if(typeof window.OneLineCustomerPdf!=='function')throw new Error('Customer order PDF is unavailable. Refresh and try again.');
     // Exactly the same A4 document generator used for customer Download / Share.
-    const doc=await window.OneLineCustomerPdf(order,orderLines(order.id));
-    return {doc,order,filename:'one-line-quotation-'+safeFileName(order.order_code||order.id)+'.pdf'};
+    const lines=orderLines(order.id),doc=await window.OneLineCustomerPdf(idCardDocumentOrder(order,lines),lines);
+    return {doc,order,filename:(orderPersonFile(order)?orderPersonFile(order)+'-quotation':'one-line-quotation-'+safeFileName(order.order_code||order.id))+'.pdf'};
   }
   async function shareQuotationPdf(id){
     const built=await buildQuotationPdf(id),blob=built.doc.output('blob');
@@ -1184,11 +1238,13 @@
     const sizeQty=u?.sizeQuantities&&typeof u.sizeQuantities==='object'?Object.entries(u.sizeQuantities).filter(([,q])=>Number(q)>0).map(([sz,q])=>`${sz} × ${q}`).join(', '):u?.size||'',opts=enquiryOptionText(p),uniformLines=u?[`Size quantities: ${sizeQty||'—'}`,`Total requested: ${u.totalQty??'—'}`,`Top stock at enquiry: ${u.top?.availableStock??'—'}`,`Bottom stock at enquiry: ${u.bottom?.availableStock??'—'}`,`Ready now: ${u.readyNowQty??u.completeSetStock??'—'}`,`To make: ${u.productionQty??'—'}`,`Stock verified: ${u.stockVerifiedAt?new Date(u.stockVerifiedAt).toLocaleString():'—'}`]:[];pdfLines(doc,[`Reference: ${String(e.id||'')}`,`Customer: ${e.customers?.name||'Customer'}`,`Mobile: ${e.customers?.phone||''}`,`Submitted: ${new Date(e.created_at).toLocaleString()}`,`Item: ${p.itemTitle||p.title||'Custom Catalogue enquiry'}`,`Category: ${p.categoryName||''}`,`Selected: ${opts||'—'}`,...uniformLines,`Rate: ${p.itemRate!==null&&p.itemRate!==undefined?money(p.itemRate):'Quote'}`,`Description: ${p.itemDescription||p.description||''}`,`Details: ${JSON.stringify(p)}`],25);doc.save('enquiry-'+safeFileName(e.id)+'.pdf');
   }
   async function downloadOrderFiles(id){
-    const o=orderById(id);if(!o)throw new Error('Order not found.');if(!window.JSZip)throw new Error('Download tool did not load. Refresh and try again.');const zip=new window.JSZip(),lines=orderLines(o.id);zip.file('order-details.json',JSON.stringify(orderExportObject(o),null,2));zip.file('order-details.txt',orderDetailsText(o));
+    const o=orderById(id);if(!o)throw new Error('Order not found.');if(!window.JSZip)throw new Error('Download tool did not load. Refresh and try again.');const lines=orderLines(o.id),person=orderPersonFile(o,lines);if(person){const {zip,missing}=await buildIdCardOrdersZip([{order:o,lines}]);zip.file(person+'.json',JSON.stringify(orderExportObject(o),null,2));zip.file(person+'.txt',orderDetailsText(o));try{const built=await buildOrderPdf(id);zip.file(built.filename,built.doc.output('blob'));}catch(_){}downloadBlob(await zip.generateAsync({type:'blob'}),person+'.zip');if(missing)throw new Error('Order downloaded; '+missing+' photo(s) unavailable. See MISSING-PHOTOS.txt.');return;}const zip=new window.JSZip();zip.file('order-details.json',JSON.stringify(orderExportObject(o),null,2));zip.file('order-details.txt',orderDetailsText(o));
     try{const built=await buildOrderPdf(id);zip.file(built.filename,built.doc.output('blob'));}catch(_){}
     for(let n=0;n<lines.length;n++){const l=lines[n],d=l.design_json||{},base=String(n+1).padStart(2,'0')+'-'+safeFileName(l.item_name||'item');if(Object.keys(d).length)zip.file(base+'-production-data.json',JSON.stringify(d,null,2));if(l.item_type==='team_design'){const sides=d.design||d;for(const sideName of ['front','back']){const side=sides?.[sideName]||{};for(const kind of ['composite','background']){const src=teamDesignSource(side,kind);if(src)try{zip.file(base+'-'+sideName+'-'+kind+'.png',await sourceBlob(src));}catch(_){}}for(const [i,layer] of (side.layers||[]).entries()){const src=teamLogoSource(layer);if(layer?.type==='image'&&src)try{zip.file(base+'-'+teamLogoDownloadName(layer,sideName,i),await sourceBlob(src));}catch(_){}}}}else if(l.item_type==='custom_design'){for(const sideName of ['front','back']){const src=customFinalSource(d,sideName)||await renderStoredCustomSide(d,sideName);if(src)try{zip.file(base+'-'+sideName+'-final.webp',await sourceBlob(src));}catch(_){}}for(const asset of customImageAssets(d)){try{zip.file(base+'-'+asset.name,await sourceBlob(asset.src));}catch(_){}}}else if(l.item_type==='uniform_order'){
         // Keep the actual saved variant/customer images together with its production JSON and PDF.
-        if(d.kind==='id_card_order'){const fields=d.idCardFields||[],rows=d.idCardEntries||[],photoNames=S.idCardPhotoFileNames(fields,rows),csvCell=v=>'"'+String(v??'').replace(/^([=+@-])/,"'$1").replace(/"/g,'""')+'"';const table=[['Card',...fields.map(f=>f.title)]];for(const [i,row] of rows.entries()){const values=[];for(const [j,f] of fields.entries()){const value=row[f.id]||'';if(f.type==='image'&&(S.idCardPhoto(value)||S.idCardPhotoRef(value))){const name=base+'-card-photos/'+photoNames[i][f.id]+'.jpg';zip.file(name,await sourceBlob(value));values.push(name);}else values.push(value);}table.push([i+1,...values]);}zip.file(base+'-card-details.csv','\ufeff'+table.map(row=>row.map(csvCell).join(',')).join('\r\n'));}
+        if(d.kind==='id_card_order'){
+          const {zip:cardZip}=await buildIdCardOrdersZip([{order:o,lines:[l]}]);zip.file(base+'-id-cards.zip',await cardZip.generateAsync({type:'blob'}));
+        }
       const images=[...(d.images||[]),...(d.selectedItems||[]).flatMap(v=>v.images||[])].filter(Boolean);
         for(const [i,src] of [...new Set(images)].entries()){
           try{const blob=await sourceBlob(src),ext=blob.type==='image/png'?'png':blob.type==='image/jpeg'?'jpg':blob.type==='image/webp'?'webp':'bin';zip.file(base+'-variant-image-'+String(i+1).padStart(2,'0')+'.'+ext,blob);}catch(_){}
@@ -1331,7 +1387,7 @@
   }
   function customOrderDesignHtml(line,order){
     const d=line?.design_json;if(!d)return'';
-    if(d.kind==='id_card_order'){const fields=d.idCardFields||[],rows=d.idCardEntries||[],photoNames=S.idCardPhotoFileNames(fields,rows);return '<details class="custom-order-design id-card-order-admin" open><summary>ID Card order · '+rows.length+' card(s)</summary><div class="custom-order-design-meta"><span><b>Variant</b>'+esc(d.variantName||'—')+'</span><span><b>Rate per card</b>'+money(d.unitRate||0)+'</span><span><b>Total</b>'+money(d.totalAmount||0)+'</span></div><div class="id-card-order-table"><table><thead><tr><th>#</th>'+fields.map(f=>'<th>'+esc(f.title)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,i)=>'<tr><td>'+(i+1)+'</td>'+fields.map(f=>{const value=row[f.id]||'';return '<td>'+(f.type==='image'&&S.idCardPhoto(value)?'<img loading="lazy" src="'+esc(value)+'" alt="'+esc(f.title)+'"><a download="'+esc(photoNames[i][f.id]+'.jpg')+'" href="'+esc(value)+'">Download</a>':f.type==='image'&&S.idCardPhotoRef(value)?'<img loading="lazy" data-id-card-admin-path="'+esc(S.idCardPhotoRef(value))+'" alt="'+esc(f.title)+'"><button type="button" class="ghost-btn" data-id-card-download="'+esc(value)+'" data-id-card-name="'+esc(photoNames[i][f.id]+'.jpg')+'">Download</button>':esc(value||'—'))+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div></details>';}
+    if(d.kind==='id_card_order'){const fields=d.idCardFields||[],rows=d.idCardEntries||[],photoNames=S.idCardPhotoFileNames(fields,rows);return '<details class="custom-order-design id-card-order-admin" open><summary>ID Card order · '+rows.length+' card(s)</summary><div class="custom-order-design-meta"><span><b>Variant</b>'+esc(d.variantName||'—')+'</span><span><b>Rate per card</b>'+money(d.unitRate||0)+'</span><span><b>Total</b>'+money(d.totalAmount||0)+'</span></div><div class="id-card-order-table"><table><thead><tr><th>Ordered person</th>'+fields.map(f=>'<th>'+esc(f.title)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,i)=>'<tr><td>'+(i+1)+' · '+esc(S.idCardPersonName(fields,row,i))+'</td>'+fields.map(f=>{const value=row[f.id]||'';return '<td>'+(f.type==='image'&&S.idCardPhoto(value)?'<img loading="lazy" src="'+esc(value)+'" alt="'+esc(f.title)+'"><a download="'+esc(photoNames[i][f.id]+'.jpg')+'" href="'+esc(value)+'">Download</a>':f.type==='image'&&S.idCardPhotoRef(value)?'<img loading="lazy" data-id-card-admin-path="'+esc(S.idCardPhotoRef(value))+'" alt="'+esc(f.title)+'"><button type="button" class="ghost-btn" data-id-card-download="'+esc(value)+'" data-id-card-name="'+esc(photoNames[i][f.id]+'.jpg')+'">Download</button>':esc(value||'—'))+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div></details>';}
     if(line.item_type==='uniform_order'){const items=d.selectedItems||[],images=(items.flatMap(x=>x.images||[]).filter(Boolean).length?items.flatMap(x=>x.images||[]).filter(Boolean):(d.images||[]).filter(Boolean)).filter((x,i,a)=>a.indexOf(x)===i);return '<details class="custom-order-design uniform-order-design" open><summary>'+esc(d.catalogueSection==='ready'?'Ready Made order':d.categoryMode==='uniform'||(!d.categoryMode&&/uniform/i.test(d.categoryName||''))?'Uniform order':'Custom Catalogue order')+'</summary><div class="custom-order-design-meta"><span class="wide"><b>Selected items</b>'+esc(items.map(x=>x.name).filter(Boolean).join(' + ')||'—')+'</span><span><b>Total pieces</b>'+Number(d.totalPieces||line.qty||0)+'</span></div><div class="uniform-order-size-admin">'+items.flatMap(item=>Object.entries(item.sizeQuantities||{}).filter(([,q])=>Number(q)>0).map(([size,qty])=>{const snapshot=(item.sizeStocks||[]).find(x=>String(x.size)===String(size)),stock=snapshot?.stock;return '<span><b>'+esc((item.name||'Item')+' · '+size)+'</b><strong>× '+Number(qty||0)+'</strong><small>'+(stock===undefined||snapshot?.unlimited?'':esc(String(stock))+' stock at order')+'</small></span>';})).join('')+'</div>'+(images.length?'<div class="team-admin-logo-grid uniform-order-images">'+images.map((src,i)=>'<article class="team-admin-logo-card"><div class="team-admin-logo-preview">'+img(src,i===0?'Uniform card image':'Uniform option image')+'</div><div class="team-admin-logo-copy"><b>'+(i===0?'Card image':'Option image '+i)+'</b><a href="'+esc(src)+'" target="_blank" rel="noopener">Open image</a></div></article>').join('')+'</div>':'')+'<details class="order-design-raw"><summary>Order data</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details></details>';}
     if(line.item_type==='team_design'){const front=d.design?.front||d.front||{},back=d.design?.back||d.back||{},rows=d.roster||[],frontSrc=teamDesignSource(front),backSrc=teamDesignSource(back),logos=teamLogoGallery(front,back,{orderId:order?.id||'',lineId:line.id||''});return '<details class="team-order-design custom-order-design" open><summary>Team enquiry · '+rows.length+' player'+(rows.length===1?'':'s')+'</summary><div class="team-order-design-actions"><button type="button" data-team-order-pdf="'+esc(order?.id||'')+'" data-line-id="'+esc(line.id||'')+'">'+I('download')+' Download full PDF</button></div><div class="team-order-design-grid"><div class="team-admin-designs"><div class="team-admin-design-card"><b>Front final design</b>'+(frontSrc?'<img src="'+esc(frontSrc)+'" alt="Front final team design"><button type="button" data-team-order-asset="'+esc(order?.id||'')+'" data-line-id="'+esc(line.id||'')+'" data-team-side="front" data-team-kind="composite">Download front</button>':'<span>No front preview</span>')+'</div><div class="team-admin-design-card"><b>Back final design</b>'+(backSrc?'<img src="'+esc(backSrc)+'" alt="Back final team design"><button type="button" data-team-order-asset="'+esc(order?.id||'')+'" data-line-id="'+esc(line.id||'')+'" data-team-side="back" data-team-kind="composite">Download back</button>':'<span>No back preview</span>')+'</div></div><div class="team-admin-roster"><div class="team-admin-roster-head"><h3>Player list</h3><span>Saved with this order</span></div><div class="team-admin-roster-scroll"><table><thead><tr><th>#</th><th>Name</th><th>Number</th><th>Size</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(r.name||'')+'</td><td>'+esc(r.number||'')+'</td><td>'+esc(r.size||'')+'</td></tr>').join('')+'</tbody></table></div></div></div>'+logos+'<details class="order-design-raw"><summary>Production data</summary><pre>'+esc(JSON.stringify(d,null,2))+'</pre></details></details>';}
     if(line.item_type==='product'){const picture=(d.images||[])[0]||d.cardImage||'';return picture?'<div class="team-admin-logo-grid"><div class="team-admin-logo-card"><div class="team-admin-logo-preview">'+img(picture,line.item_name||'Ordered product')+'</div><div class="team-admin-logo-copy"><b>Exact product image at checkout</b></div></div></div>':'';}
@@ -1354,7 +1410,7 @@
   }
   function orderDetailModal(o){
     if(!o)return'';const statuses=['Confirmed','Processing','Ready','Dispatched','Completed','Cancelled'],lines=orderLines(o.id);
-    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet order-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ORDER #'+esc(o.order_code)+' · '+esc(orderTypeLabel(o))+'</span><h2>'+esc(o.customer_name||o.business||'Customer')+'</h2><small>'+esc(o.phone||'')+' · '+esc(new Date(o.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-order-pdf="'+esc(o.id)+'">'+I('download')+' PDF</button><button type="button" data-order-share-pdf="'+esc(o.id)+'">'+I('share')+' Share PDF</button><button type="button" data-order-share-quotation="'+esc(o.id)+'">'+I('share')+' Share Quotation</button><button type="button" data-order-json="'+esc(o.id)+'">'+I('download')+' Full details</button><button type="button" data-order-files="'+esc(o.id)+'">'+I('download')+' All files</button></div><div class="portal-detail-body"><div class="order-detail-customer"><span><b>Account owner</b>'+esc((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.name||o.metadata?.account?.name||o.customer_name||'—')+'</span><span><b>Account phone</b>'+orderPhoneContact((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.phone||o.metadata?.account?.phone||o.phone,'Account phone')+'</span><span><b>Delivery recipient</b>'+esc(o.metadata?.deliveryRecipient?.name||o.customer_name||'—')+'</span><span><b>Delivery phone</b>'+orderPhoneContact(o.metadata?.deliveryRecipient?.phone||o.phone,'Delivery phone')+'</span><span><b>Delivery address</b>'+esc(o.metadata?.deliveryRecipient?.address||o.address||'—')+'</span><span><b>Total</b>'+money(o.total||0)+'</span>'+(o.metadata?.redeem?.code?'<span><b>Redeem</b>'+esc(o.metadata.redeem.code)+' · −'+money(o.metadata.redeem.discount||0)+'</span>':'')+(o.metadata?.remarks?'<span class="order-remarks"><b>Remarks</b>'+esc(o.metadata.remarks)+'</span>':'')+'<span><b>Delivery</b>'+esc(o.delivery||'—')+'</span><span><b>Payment</b>'+esc(o.payment||'—')+'</span><span><b>Address</b>'+esc(o.address||'—')+'</span><div class="order-expected-delivery"><label><b>Expected delivery date</b><input type="date" data-expected-date-input="'+esc(o.id)+'" value="'+esc(o.metadata?.expected_delivery_date||'')+'" disabled></label><button type="button" data-order-delivery-save="'+esc(o.id)+'">Edit</button></div><label><b>Status</b><select data-order-status="'+esc(o.id)+'">'+statuses.map(s=>'<option '+(o.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label></div><div class="order-detail-lines">'+lines.map(l=>'<article class="order-detail-line"><div class="order-detail-line-head">'+(savedOrderItemImage(l)?'<img class="historical-order-line-image" src="'+esc(S.cdnImageUrl(savedOrderItemImage(l)))+'" alt="Ordered item photo" loading="lazy">':'')+'<div><b>'+esc(l.item_name)+'</b><small>'+esc([l.item_code,l.color,l.size,orderLineLabel(l)].filter(Boolean).join(' · '))+'</small></div><span>× '+Number(l.qty||1)+'</span><strong>'+money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))+'</strong></div>'+customOrderDesignHtml(l,o)+'</article>').join('')+'</div><details class="order-design-raw"><summary>Full order data</summary><pre>'+esc(JSON.stringify(orderExportObject(o),null,2))+'</pre></details></div></section></div>';
+    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet order-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ORDER #'+esc(o.order_code)+' · '+esc(orderTypeLabel(o))+'</span><h2>'+esc(orderPersonName(o,lines))+'</h2><small>'+esc(o.phone||'')+' · '+esc(new Date(o.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-order-pdf="'+esc(o.id)+'">'+I('download')+' PDF</button><button type="button" data-order-share-pdf="'+esc(o.id)+'">'+I('share')+' Share PDF</button><button type="button" data-order-share-quotation="'+esc(o.id)+'">'+I('share')+' Share Quotation</button><button type="button" data-order-json="'+esc(o.id)+'">'+I('download')+' Full details</button><button type="button" data-order-files="'+esc(o.id)+'">'+I('download')+' All files</button></div><div class="portal-detail-body"><div class="order-detail-customer">'+(idCardNames(lines).length?'<span><b>Ordered person</b>'+esc(orderPersonName(o,lines))+'</span>':'')+'<span><b>Account owner</b>'+esc((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.name||o.metadata?.account?.name||(o.customer_id?o.customer_name:'')||'—')+'</span><span><b>Account phone</b>'+orderPhoneContact((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.phone||o.metadata?.account?.phone||o.phone,'Account phone')+'</span><span><b>Delivery recipient</b>'+esc(o.metadata?.deliveryRecipient?.name||o.customer_name||'—')+'</span><span><b>Delivery phone</b>'+orderPhoneContact(o.metadata?.deliveryRecipient?.phone||o.phone,'Delivery phone')+'</span><span><b>Delivery address</b>'+esc(o.metadata?.deliveryRecipient?.address||o.address||'—')+'</span><span><b>Total</b>'+money(o.total||0)+'</span>'+(o.metadata?.redeem?.code?'<span><b>Redeem</b>'+esc(o.metadata.redeem.code)+' · −'+money(o.metadata.redeem.discount||0)+'</span>':'')+(o.metadata?.remarks?'<span class="order-remarks"><b>Remarks</b>'+esc(o.metadata.remarks)+'</span>':'')+'<span><b>Delivery</b>'+esc(o.delivery||'—')+'</span><span><b>Payment</b>'+esc(o.payment||'—')+'</span><span><b>Address</b>'+esc(o.address||'—')+'</span><div class="order-expected-delivery"><label><b>Expected delivery date</b><input type="date" data-expected-date-input="'+esc(o.id)+'" value="'+esc(o.metadata?.expected_delivery_date||'')+'" disabled></label><button type="button" data-order-delivery-save="'+esc(o.id)+'">Edit</button></div><label><b>Status</b><select data-order-status="'+esc(o.id)+'">'+statuses.map(s=>'<option '+(o.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label></div><div class="order-detail-lines">'+lines.map(l=>'<article class="order-detail-line"><div class="order-detail-line-head">'+(savedOrderItemImage(l)?'<img class="historical-order-line-image" src="'+esc(S.cdnImageUrl(savedOrderItemImage(l)))+'" alt="Ordered item photo" loading="lazy">':'')+'<div><b>'+esc(l.item_name)+'</b><small>'+esc([l.item_code,l.color,l.size,orderLineLabel(l)].filter(Boolean).join(' · '))+'</small></div><span>× '+Number(l.qty||1)+'</span><strong>'+money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))+'</strong></div>'+customOrderDesignHtml(l,o)+'</article>').join('')+'</div><details class="order-design-raw"><summary>Full order data</summary><pre>'+esc(JSON.stringify(orderExportObject(o),null,2))+'</pre></details></div></section></div>';
   }
   // A separate admin-only inbox reads confirmed order lines from the database,
   // rather than the recent-order feed or any customer's unsubmitted draft.
@@ -1376,22 +1432,31 @@
     }
     return [...groups.values()].sort((a,b)=>a.title.localeCompare(b.title)||a.code.localeCompare(b.code)||a.key.localeCompare(b.key));
   }
+  function receivedOrderCompare(a,b){
+    const at=Date.parse(a?.created_at||'')||0,bt=Date.parse(b?.created_at||'')||0;
+    return bt-at||String(b?.id||'').localeCompare(String(a?.id||''));
+  }
+  function receivedOrderNumber(n){return String(n).padStart(2,'0');}
+  function receivedOrderLabel(n){return '<strong class="order-received-number" aria-label="Received order number '+n+'">'+receivedOrderNumber(n)+'</strong> · ';}
+  function numberedIdCardSelection(records){
+    return [...records].sort((a,b)=>receivedOrderCompare(a.order,b.order)).map((record,index,all)=>({...record,number:all.length-index}));
+  }
   function idCardOrderSelection(filter=state.idCardOrderFilter){
     const byOrder=new Map();
     for(const line of state.idCardOrderItems){
       if(filter!=='All'&&idCardOrderItemKey(line)!==filter)continue;
       const id=String(line.order_id);if(!byOrder.has(id))byOrder.set(id,[]);byOrder.get(id).push(line);
     }
-    return state.idCardOrders.flatMap(order=>{const lines=byOrder.get(String(order.id));return lines?.length?[{order,lines}]:[];});
+    return numberedIdCardSelection(state.idCardOrders.flatMap(order=>{const lines=byOrder.get(String(order.id));return lines?.length?[{order,lines}]:[];}));
   }
   function idCardOrdersView(){
     const groups=idCardOrderGroups(),selection=idCardOrderSelection(),cards=selection.reduce((sum,r)=>sum+r.lines.reduce((n,l)=>n+Number(l.qty||0),0),0);
     const busy=state.idCardOrdersLoading,ready=state.idCardOrdersLoaded&&!state.idCardOrdersError;
-    const items=selection.map(({order:o,lines})=>{
+    const items=selection.map(({order:o,lines,number})=>{
       const pieces=lines.reduce((n,l)=>n+Number(l.qty||0),0),total=lines.reduce((n,l)=>n+Number(l.unit_price||0)*Number(l.qty||0),0);
-      return '<article class="portal-summary-card order-inbox-card" data-open-order="'+esc(o.id)+'"><div class="summary-main"><span>#'+esc(o.order_code||o.id)+' · ID Card</span><b>'+esc(o.customer_name||o.business||'Customer')+'</b><small>'+esc(o.phone||'')+'</small><div class="id-card-order-line-names">'+lines.map(l=>'<small>'+esc(l.design_json?.itemTitle||l.item_name||'ID Card')+' · '+esc(l.design_json?.variantName||'Variant')+' × '+Number(l.qty||0)+'</small>').join('')+'</div></div><div class="summary-meta"><b>'+pieces+' card'+(pieces===1?'':'s')+'</b><small>'+esc(new Date(o.created_at).toLocaleString())+'</small></div><div class="summary-status"><b>'+money(total)+'</b><span>'+esc(o.status||'Confirmed')+'</span></div><button type="button" class="summary-open" data-open-order="'+esc(o.id)+'">View details</button></article>';
+      return '<article class="portal-summary-card order-inbox-card" data-open-order="'+esc(o.id)+'"><div class="summary-main"><span>'+receivedOrderLabel(number)+'#'+esc(o.order_code||o.id)+' · ID Card</span><b>'+esc(orderPersonName(o,lines))+'</b><small>'+esc(o.phone||'')+'</small><div class="id-card-order-line-names">'+lines.map(l=>'<small>'+esc(l.design_json?.itemTitle||l.item_name||'ID Card')+' · '+esc(l.design_json?.variantName||'Variant')+' × '+Number(l.qty||0)+'</small>').join('')+'</div></div><div class="summary-meta"><b>'+pieces+' card'+(pieces===1?'':'s')+'</b><small>'+esc(new Date(o.created_at).toLocaleString())+'</small></div><div class="summary-status"><b>'+money(total)+'</b><span>'+esc(o.status||'Confirmed')+'</span></div><button type="button" class="summary-open" data-open-order="'+esc(o.id)+'">View details</button></article>';
     }).join('');
-    return '<section class="clean-card compact-portal-section unified-order-inbox id-card-orders-inbox"><div class="panel-head"><div><p class="tag">ID CARD PRODUCTION</p><h1>ID Card Orders</h1><p>All received ID card orders, grouped and exportable by catalogue item.</p></div><button class="ghost-btn" data-action="refresh-data" '+(busy?'disabled':'')+'>Refresh</button></div><div class="id-card-order-toolbar"><label><span>Filter by item</span><select id="idCardOrderFilter" '+(!ready?'disabled':'')+'><option value="All">All ID card items</option>'+groups.map(g=>'<option value="'+esc(g.key)+'" '+(state.idCardOrderFilter===g.key?'selected':'')+'>'+esc(g.title+(g.code?' · '+g.code:'')+' ('+g.orderIds.size+' orders)')+'</option>').join('')+'</select></label><button type="button" class="submit-small" data-action="download-id-card-orders" '+(!ready||busy||!selection.length||state.idCardExportBusy?'disabled':'')+'>'+I('download')+' '+(state.idCardExportBusy?'Preparing ZIP…':'Download '+(state.idCardOrderFilter==='All'?'all ID card orders':'item orders')+' (ZIP)')+'</button></div><p class="id-card-order-count" aria-live="polite">'+(ready?selection.length+' order'+(selection.length===1?'':'s')+' · '+cards+' card'+(cards===1?'':'s'):'')+'</p>'+(state.idCardOrdersError?'<div class="portal-error" role="alert">Could not load all ID card orders: '+esc(state.idCardOrdersError)+'. Refresh to retry.</div>':!state.idCardOrdersLoaded?adminLoader('Loading ID card orders'):'<div class="portal-summary-list">'+(items||'<div class="empty-admin">No ID card orders for this item yet.</div>')+'</div>')+'</section>'+orderDetailModal(orderById(state.detailOrderId));
+    return '<section class="clean-card compact-portal-section unified-order-inbox id-card-orders-inbox"><div class="panel-head"><div><p class="tag">ID CARD PRODUCTION</p><h1>ID Card Orders</h1><p>All received ID card orders, grouped and exportable by catalogue item.</p></div><button class="ghost-btn" data-action="refresh-data" '+(busy?'disabled':'')+'>Refresh</button></div><div class="id-card-order-toolbar"><label><span>Filter by item</span><select id="idCardOrderFilter" '+(!ready?'disabled':'')+'><option value="All">All ID card items</option>'+groups.map(g=>'<option value="'+esc(g.key)+'" '+(state.idCardOrderFilter===g.key?'selected':'')+'>'+esc(g.title+(g.code?' · '+g.code:'')+' ('+g.orderIds.size+' orders)')+'</option>').join('')+'</select></label><button type="button" class="submit-small" data-action="download-id-card-orders" '+(!ready||busy||!selection.length||state.idCardExportBusy?'disabled':'')+'>'+I('download')+' '+(state.idCardExportBusy==='zip'?'Preparing ZIP…':'Download '+(state.idCardOrderFilter==='All'?'all ID card orders':'item orders')+' (ZIP)')+'</button><button type="button" class="submit-small" data-action="download-id-card-list-pdf" '+(!ready||busy||!selection.length||state.idCardExportBusy?'disabled':'')+'>'+I('download')+' '+(state.idCardExportBusy==='pdf'?'Preparing PDF…':'Download list (PDF)')+'</button></div><p class="id-card-order-count" aria-live="polite">'+(ready?selection.length+' order'+(selection.length===1?'':'s')+' · '+cards+' card'+(cards===1?'':'s'):'')+'</p>'+(state.idCardOrdersError?'<div class="portal-error" role="alert">Could not load all ID card orders: '+esc(state.idCardOrdersError)+'. Refresh to retry.</div>':!state.idCardOrdersLoaded?adminLoader('Loading ID card orders'):'<div class="portal-summary-list">'+(items||'<div class="empty-admin">No ID card orders for this item yet.</div>')+'</div>')+'</section>'+orderDetailModal(orderById(state.detailOrderId));
   }
   let idCardLoadPromise=null;
   function loadIdCardOrders(silent=false){
@@ -1421,7 +1486,7 @@
         }
         if(state.profile!==owner)return;
         const valid=new Set(orders.map(o=>String(o.id)));
-        state.idCardOrders=orders.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+        state.idCardOrders=orders.sort(receivedOrderCompare);
         state.idCardOrderItems=lines.filter(l=>valid.has(String(l.order_id)));
         state.idCardOrdersLoaded=true;
         if(state.idCardOrderFilter!=='All'&&!idCardOrderGroups().some(g=>g.key===state.idCardOrderFilter))state.idCardOrderFilter='All';
@@ -1436,22 +1501,24 @@
     Object.assign(state,{idCardOrders:[],idCardOrderItems:[],idCardOrdersLoaded:false,idCardOrdersLoading:false,idCardOrdersError:'',idCardOrderFilter:'All',idCardExportBusy:false});
   }
   function idCardExportCsv(rows){
-    const cell=v=>{const value=String(v??'');return '"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';};
+    const cell=v=>{
+      if(v&&typeof v==='object'&&v[ID_CARD_LINK]){const url=String(v[ID_CARD_LINK]).replace(/"/g,'""');return '"'+('=HYPERLINK("'+url+'","Download photo")').replace(/"/g,'""')+'"';}
+      const value=String(v??'');return '"'+(/^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(value)?"'"+value:value).replace(/"/g,'""')+'"';};
     return '\ufeff'+rows.map(row=>row.map(cell).join(',')).join('\r\n');
   }
   function idCardOrderExportRow(o,l){
     const d=l.design_json||{},m=o.metadata||{},recipient=m.deliveryRecipient||{},account=m.account||{};
-    return [o.order_code||o.id,o.id,l.id,o.created_at,o.status,d.itemId||'',l.item_code,d.itemTitle||l.item_name,d.variantId||'',d.variantName||'',Number(l.qty||0),Number(l.unit_price||0),Number(l.qty||0)*Number(l.unit_price||0),account.name||o.customer_name,account.phone||o.phone,recipient.name||o.customer_name,recipient.phone||o.phone,recipient.address||o.address,o.business,o.delivery,o.payment,m.remarks||'',m.redeem?.code||'',m.redeem?.discount??'',o.total];
+    return [o.order_code||o.id,o.id,l.id,o.created_at,o.status,d.itemId||'',l.item_code,d.itemTitle||l.item_name,d.variantId||'',d.variantName||'',Number(l.qty||0),Number(l.unit_price||0),Number(l.qty||0)*Number(l.unit_price||0),orderPersonName(o,[l]),account.name||o.customer_name,account.phone||o.phone,recipient.name||o.customer_name,recipient.phone||o.phone,recipient.address||o.address,o.business,o.delivery,o.payment,m.remarks||'',m.redeem?.code||'',m.redeem?.discount??'',o.total];
   }
   async function buildIdCardOrdersZip(selection,owner=state.profile){
     if(!window.JSZip)throw new Error('Download tool did not load. Refresh and try again.');
     const zip=new window.JSZip(),items=new Map(),warnings=[];
-    for(const {order,lines} of selection)for(const line of lines){
+    for(const {order,lines,number} of numberedIdCardSelection(selection))for(const line of lines){
       const key=idCardOrderItemKey(line);
       if(!items.has(key))items.set(key,{title:idCardOrderItemTitle(line),records:[]});
-      items.get(key).records.push({order,line});
+      items.get(key).records.push({order,line,number});
     }
-    const orderHeaders=['Order code','Order ID','Line ID','Ordered at','Status','Item ID','Item code','Item name','Variant ID','Variant','Cards','Unit price','Item amount','Account name','Account phone','Delivery recipient','Delivery phone','Delivery address','Business / institution','Delivery method','Payment method','Remarks','Redeem code','Order discount','Full order total'];
+    const orderHeaders=['No.','Order code','Order ID','Line ID','Ordered at','Status','Item ID','Item code','Item name','Variant ID','Variant','Cards','Unit price','Item amount','Ordered person','Account name','Account phone','Delivery recipient','Delivery phone','Delivery address','Business / institution','Delivery method','Payment method','Remarks','Redeem code','Order discount','Full order total'];
     let itemNo=0;
     for(const [,group] of items){
       const folder=zip.folder(String(++itemNo).padStart(2,'0')+'-'+safeFileName(group.title)),orders=[orderHeaders],columns=new Map(),cardRows=[],byOrder=new Map();
@@ -1460,16 +1527,16 @@
         const key=JSON.stringify([String(f.id),String(f.title||f.id),String(f.type||'text')]);
         if(!columns.has(key))columns.set(key,String(f.title||f.id));
       }
-      for(const {order:o,line:l} of group.records){
+      for(const {order:o,line:l,number} of group.records){
         if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
-        const d=l.design_json||{},fields=d.idCardFields||[],rows=d.idCardEntries||[],photoNames=S.idCardPhotoFileNames(fields,rows);
-        const csvRow=idCardOrderExportRow(o,l);orders.push(csvRow);
-        const orderDir='orders/'+safeFileName(o.order_code||o.id)+'-'+safeFileName(o.id);
+        const d=l.design_json||{},fields=d.idCardFields||[],rows=d.idCardEntries||[],photoNames=S.idCardPhotoFileNames(fields,rows),personNames=cardPersonFiles(fields,rows);
+        const csvRow=[receivedOrderNumber(number),...idCardOrderExportRow(o,l)];orders.push(csvRow);
+        const orderDir=byOrder.get(o.id)?.dir||'orders/'+personFileBase(orderPersonName(o,[l]))+'-'+safeFileName(o.order_code||o.id)+'-'+safeFileName(o.id);
         if(!byOrder.has(o.id))byOrder.set(o.id,{order:o,dir:orderDir,lines:[]});
         byOrder.get(o.id).lines.push(l);
-        const lineDir=orderDir+'/line-'+safeFileName(l.id),localRows=[['Card',...fields.map(f=>f.title||f.id)]];
+        const lineDir=orderDir+'/line-'+safeFileName(l.id),localRows=[['Card','Ordered person',...fields.map(f=>f.title||f.id)]];
         for(const [index,row] of rows.entries()){
-          const values=new Map(),localValues=[];
+          const values=new Map(),localValues=[],person=S.idCardPersonName(fields,row,index),personDir=lineDir+'/people/'+personNames[index];
           for(const [fieldIndex,f] of fields.entries()){
             const key=JSON.stringify([String(f.id),String(f.title||f.id),String(f.type||'text')]);let value=row[f.id]??'',localValue=value;
             if(f.type==='image'&&value){
@@ -1477,22 +1544,25 @@
               try{
                 const blob=await sourceBlob(value);
                 if(state.profile!==owner)throw new Error('Admin session changed.');
-                const ext=blob.type==='image/png'?'png':blob.type==='image/webp'?'webp':blob.type==='image/jpeg'?'jpg':'bin';
-                const name=photoBase+'.'+ext;folder.file(lineDir+'/'+name,blob);value=lineDir+'/'+name;localValue=name;
-              }catch(err){warnings.push(String(o.order_code||o.id)+' / '+String(l.item_name)+' / card '+(index+1)+' / '+String(f.title||f.id)+': '+(err.message||'Photo unavailable'));value=localValue='[PHOTO UNAVAILABLE]';}
+                const ext=idCardImageExtension(blob);
+                const name=photoBase+'.'+ext;folder.file(personDir+'/'+name,blob);value=localValue=idCardPhotoLink(l,index,fieldIndex);
+              }catch(err){warnings.push(String(o.order_code||o.id)+' / '+String(l.item_name)+' / card '+(index+1)+' / '+String(f.title||f.id)+': '+(err.message||'Photo unavailable'));value=localValue=idCardPhotoLink(l,index,fieldIndex);}
             }
             values.set(key,value);localValues.push(localValue);
           }
-          cardRows.push({base:[...csvRow,index+1],values});localRows.push([index+1,...localValues]);
+          cardRows.push({base:[...csvRow.slice(0,14),person,...csvRow.slice(15),index+1],values});localRows.push([index+1,person,...localValues]);
+          const personHeader=['Card','Ordered person',...fields.map(f=>f.title||f.id)];
+          folder.file(personDir+'/'+personNames[index]+'.csv',idCardExportCsv([personHeader,[index+1,person,...localValues]]));
+          folder.file(personDir+'/'+personNames[index]+'.json',JSON.stringify({order_code:o.order_code||o.id,person_name:person,item:d.itemTitle||l.item_name,variant:d.variantName||'',fields,details:row},null,2));
         }
-        folder.file(lineDir+'/card-details.csv',idCardExportCsv(localRows));
+        folder.file(lineDir+'/'+(personNames[0]||'cards')+'-details.csv',idCardExportCsv(localRows));
       }
       const keys=[...columns.keys()],titles=[...columns.values()],headerNames=titles.map((title,i)=>titles.filter(t=>t===title).length>1?title+' ['+(i+1)+']':title);
       folder.file('orders.csv',idCardExportCsv(orders));
       folder.file('cards.csv',idCardExportCsv([[...orderHeaders,'Card',...headerNames],...cardRows.map(r=>[...r.base,...keys.map(key=>r.values.get(key)??'')])]));
-      for(const {order,dir,lines} of byOrder.values())folder.file(dir+'/order-details.json',JSON.stringify({...order,order_items:lines},null,2));
+      for(const {order,dir,lines} of byOrder.values())folder.file(dir+'/'+personFileBase(orderPersonName(order,lines))+'.json',JSON.stringify({...order,ordered_person_name:orderPersonName(order,lines),cardholder_names:idCardNames(lines),order_items:lines},null,2));
     }
-    zip.file('READ-ME.txt','Private customer ID card production data. Each item folder contains orders.csv (one row per ordered variant), cards.csv (one row for every submitted card), and per-order JSON, individual card CSVs and uploaded photos. Card photo paths in cards.csv are relative to the item folder. The item amount is before any order-level discount; full order total may include other items. Keep this archive private.');
+    zip.file('READ-ME.txt','Private customer ID card production data. Each item folder contains orders.csv (one row per ordered variant), cards.csv (one row for every submitted card), and per-order JSON, individual card CSVs and uploaded photos. Click Download photo in Excel or another spreadsheet app that supports HYPERLINK formulas. It opens the private admin download page; sign in as admin if asked. The downloaded photo is named for the cardholder. Offline copies are also included beside the CSVs. Each person has a named CSV and JSON under people/. The item amount is before any order-level discount; full order total may include other items. Keep this archive private.');
     if(warnings.length)zip.file('MISSING-PHOTOS.txt',warnings.join('\r\n'));
     if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
     return {zip,missing:warnings.length};
@@ -1501,18 +1571,146 @@
     if(requested!=='admin'||state.profile?.role!=='admin'||state.idCardExportBusy||!state.idCardOrdersLoaded||state.idCardOrdersError||state.idCardOrdersLoading)return;
     const selected=idCardOrderSelection(),owner=state.profile;if(!selected.length)return;
     const title=state.idCardOrderFilter==='All'?'all-items':idCardOrderGroups().find(g=>g.key===state.idCardOrderFilter)?.title||'item';
-    state.idCardExportBusy=true;render();
+    state.idCardExportBusy='zip';render();
     try{
       const {zip,missing}=await buildIdCardOrdersZip(selected,owner),blob=await zip.generateAsync({type:'blob'});
       if(state.profile!==owner)return;
-      downloadBlob(blob,'id-card-orders-'+safeFileName(title)+'-'+new Date().toISOString().slice(0,10)+'.zip');
+      downloadBlob(blob,(selected.length===1?personFileBase(orderPersonName(selected[0].order,selected[0].lines)):'id-card-orders-'+safeFileName(title)+'-'+new Date().toISOString().slice(0,10))+'.zip');
       notify(missing?'Downloaded with '+missing+' unavailable photo(s). See MISSING-PHOTOS.txt.':'ID card orders downloaded.');
     }catch(err){if(state.profile===owner)notify(err.message||'Could not download ID card orders.');}
     finally{if(state.profile===owner){state.idCardExportBusy=false;if(state.view==='idCardOrders')render();}}
   }
+  // A4 production list: text remains searchable where Helvetica supports it.
+  // A browser-rendered text line preserves Malayalam and other Unicode scripts.
+  async function buildIdCardListPdf(selection,title,owner=state.profile){
+    if(!window.jspdf?.jsPDF)throw new Error('PDF tool did not load. Refresh and try again.');
+    const records=numberedIdCardSelection(selection),doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+    const left=12,right=198,pageBottom=280,width=right-left;
+    const ink=[25,25,25],muted=[90,90,90],linkColor=[18,82,160];
+    const dateText=value=>{const date=new Date(value);return Number.isFinite(date.getTime())?date.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':String(value||'—');};
+    const cash=value=>'INR '+Number(value||0).toFixed(2);
+    const textVal=value=>String(value??'').replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim()||'—';
+    const logo=await sourceToPngData('/one-line-logo.webp');
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),scale=4,pxPerMm=96/25.4*scale;
+    const fontFor=(size,bold)=>(bold?'700 ':'400 ')+(size*96/72*scale)+'px Arial, "Noto Sans Malayalam", "Nirmala UI", "Noto Sans", sans-serif';
+    const unicode=value=>/[^\x20-\x7e]/.test(value);
+    const totalCards=records.reduce((count,record)=>count+record.lines.reduce((n,l)=>n+(l.design_json?.idCardEntries?.length||Number(l.qty||0)),0),0);
+    const graphemes=value=>typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(value)].map(p=>p.segment):Array.from(value);
+    let y=0,activeOrder='',activeCard='';
+    function setFont(size,bold,color){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);}
+    function wrap(value,maxWidth,size,bold){
+      const text=textVal(value);setFont(size,bold,ink);
+      if(!unicode(text))return doc.splitTextToSize(text,maxWidth);
+      ctx.font=fontFor(size,bold);
+      const maxPx=maxWidth*pxPerMm,lines=[];
+      for(const paragraph of text.split('\n')){
+        let current='';
+        for(const part of paragraph.split(/(\s+)/)){
+          if(!part)continue;
+          if(ctx.measureText(current+part).width<=maxPx){current+=part;continue;}
+          if(current.trim())lines.push(current.trimEnd());current='';
+          if(!part.trim())continue;
+          for(const cluster of graphemes(part)){
+            if(current&&ctx.measureText(current+cluster).width>maxPx){lines.push(current);current='';}
+            current+=cluster;
+          }
+        }
+        lines.push(current.trimEnd());
+      }
+      return lines;
+    }
+    function drawLine(value,x,top,maxWidth,size,bold,color,url=''){
+      const h=size*0.352778*1.55;
+      if(unicode(value)){
+        ctx.font=fontFor(size,bold);
+        const w=Math.max(1,Math.min(Math.ceil(maxWidth*pxPerMm),Math.ceil(ctx.measureText(value).width+2)));
+        canvas.width=w;canvas.height=Math.ceil(h*pxPerMm);ctx.font=fontFor(size,bold);
+        ctx.textBaseline='middle';ctx.fillStyle='rgb('+color.join(',')+')';ctx.fillText(value,0,canvas.height/2);
+        doc.addImage(canvas.toDataURL('image/png'),'PNG',x,top,w/pxPerMm,canvas.height/pxPerMm);
+        if(url)doc.link(x,top,Math.max(1,w/pxPerMm),h,{url});
+      }else{
+        setFont(size,bold,color);
+        doc.text(value,x,top+size*0.352778*1.1);
+        if(url)doc.link(x,top,Math.max(1,Math.min(maxWidth,doc.getTextWidth(value))),h,{url});
+      }
+      return h;
+    }
+    function header(){
+      const ratio=Math.min(25/logo.width,18/logo.height);
+      doc.addImage(logo.data,'PNG',left,9,logo.width*ratio,logo.height*ratio,'ONE_LINE_LIST_LOGO');
+      setFont(15,true,ink);doc.text('ID Card Order List',45,16);
+      setFont(9,false,muted);doc.text(records.length+' orders  |  '+totalCards+' cards',45,23);
+      doc.setDrawColor(185,185,185);doc.setLineWidth(.25);doc.line(left,30,right,30);y=34;
+    }
+    function ensure(height){if(y+height>pageBottom){
+      doc.addPage();header();
+      if(activeOrder){const context='Continued: '+activeOrder+(activeCard?' / '+activeCard:'');for(const line of wrap(context,width,9,true))y+=drawLine(line,left,y,width,9,true,muted);y+=2;}
+    }}
+    function write(value,{x=left,maxWidth=right-x,size=10,bold=false,color=ink,url='',gap=0.8}={}){
+      for(const line of wrap(value,maxWidth,size,bold)){
+        const h=size*.352778*1.55;ensure(h);y+=drawLine(line,x,y,maxWidth,size,bold,color,url);
+      }
+      y+=gap;
+    }
+    function field(label,value,opts={}){write(label+': '+textVal(value),opts);}
+    function rule(){if(y+4>pageBottom)return;doc.setDrawColor(205,205,205);doc.setLineWidth(.2);doc.line(left,y,right,y);y+=4;}
+    header();write(title,{size:11,bold:true});write('Exported: '+dateText(new Date()),{size:9,color:muted,gap:3});
+    write('Photo links require an active One-Line admin session.',{size:9,color:muted,gap:4});
+    for(const {order:o,lines,number} of records){
+      if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
+      activeOrder='';activeCard='';ensure(27);activeOrder='Order '+receivedOrderNumber(number)+' / '+(o.order_code||o.id);
+      const pieces=lines.reduce((n,l)=>n+Number(l.qty||0),0),amount=lines.reduce((n,l)=>n+Number(l.qty||0)*Number(l.unit_price||0),0),m=o.metadata||{},recipient=m.deliveryRecipient||{},account=m.account||{};
+      write(receivedOrderNumber(number)+'. '+orderPersonName(o,lines),{bold:true,size:12,gap:1});
+      write('Order: '+(o.order_code||o.id)+'  |  '+dateText(o.created_at)+'  |  '+(o.status||'Confirmed'),{size:9,color:muted});
+      write('Cards: '+pieces+'  |  Selected item amount: '+cash(amount)+'  |  Full order total: '+cash(o.total),{size:9});
+      for(const [label,val] of [['Account name',account.name||(o.customer_id?o.customer_name:'')],['Account phone',account.phone||o.phone],['Delivery recipient',recipient.name],['Delivery phone',recipient.phone],['Address',recipient.address||o.address],['Business / institution',o.business||account.businessName],['Delivery method',o.delivery],['Payment method',o.payment],['Remarks',m.remarks],['Redeem code',m.redeem?.code],['Discount',m.redeem?.discount!==undefined?cash(m.redeem.discount):'']]){
+        if(val!==null&&val!==undefined&&String(val).trim())field(label,val,{size:9});
+      }
+      let cardNo=0;
+      for(const l of lines){
+        activeCard='';const d=l.design_json||{},fields=d.idCardFields||[],rows=d.idCardEntries||[];
+        ensure(20);
+        const variant=[d.itemTitle||l.item_name||'ID Card',d.variantName,l.item_code?'Code '+l.item_code:''].filter(Boolean).join(' / ');
+        write(variant,{size:10,bold:true,gap:.5});
+        write('Quantity: '+Number(l.qty||0)+'  |  Unit rate: '+cash(l.unit_price)+'  |  Amount: '+cash(Number(l.qty||0)*Number(l.unit_price||0)),{size:9,color:muted});
+        for(const [index,row] of rows.entries()){
+          activeCard='';ensure(17);activeCard='Card '+receivedOrderNumber(++cardNo);
+          write(activeCard+' - '+S.idCardPersonName(fields,row,index),{x:left+3,maxWidth:width-3,size:10,bold:true,gap:.4});
+          for(const [fieldIndex,f] of fields.entries()){
+            const value=row[f.id]??'',label=f.title||f.id;
+            if(f.type==='image'&&value){
+              const url=idCardPhotoLink(l,index,fieldIndex)[ID_CARD_LINK];
+              write(label+': Download image',{x:left+6,maxWidth:width-6,size:10,color:linkColor,url});
+            }else field(label,value,{x:left+6,maxWidth:width-6,size:10});
+          }
+          if(!fields.length)write('No saved form fields.',{x:left+6,color:muted,size:9});
+          y+=2;
+        }
+        if(!rows.length)write('No saved card entries.',{x:left+3,color:muted,size:9});
+      }
+      activeCard='';activeOrder='';rule();
+    }
+    const pages=doc.getNumberOfPages();
+    for(let page=1;page<=pages;page++){doc.setPage(page);setFont(9,false,muted);doc.text('Page '+page+' / '+pages,right,289,{align:'right'});}
+    if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
+    return doc;
+  }
+  async function downloadIdCardListPdf(){
+    if(requested!=='admin'||state.profile?.role!=='admin'||state.idCardExportBusy||!state.idCardOrdersLoaded||state.idCardOrdersError||state.idCardOrdersLoading)return;
+    const selection=idCardOrderSelection(),owner=state.profile;
+    if(!selection.length)return;
+    const title=state.idCardOrderFilter==='All'?'All ID card items':idCardOrderGroups().find(g=>g.key===state.idCardOrderFilter)?.title||'ID card item';
+    state.idCardExportBusy='pdf';render();
+    try{
+      const doc=await buildIdCardListPdf(selection,title,owner);
+      if(state.profile!==owner)return;
+      doc.save(personFileBase(title)+' - Order List.pdf');notify('ID card order list downloaded.');
+    }catch(err){if(state.profile===owner)notify(err.message||'Could not download ID card list.');}
+    finally{if(state.profile===owner){state.idCardExportBusy=false;if(state.view==='idCardOrders')render();}}
+  }
   function ordersView(){
     // Unified order inbox: designer, catalogue and team orders plus customer enquiries.
-    const allOrders=state.orders.filter(o=>!isCatalogEnquiryOrder(o));
+    const allOrders=state.orders.filter(o=>!isCatalogEnquiryOrder(o)).sort(receivedOrderCompare),receivedNumbers=new Map(allOrders.map((o,i)=>[String(o.id),allOrders.length-i]));
     const allEnquiries=state.enquiries;
     // A team order can also emit an enquiry event: show it in Enquiries, but not twice in All.
     const standaloneEnquiries=allEnquiries.filter(e=>!allOrders.some(o=>String(o.id)===String(e.payload?.orderId||e.payload?.order_id||'')));
@@ -1523,23 +1721,23 @@
     if(allOrders.some(o=>orderTypeKey(o)==='mixed'))categoryDefs.splice(categoryDefs.length-1,0,['mixed','Mixed Orders']);
     const counts={All:allOrders.length+standaloneEnquiries.length,New:fresh.length,designer:0,catalogue:0,uniform:0,idCard:0,team:0,ready:0,mixed:0,enquiries:allEnquiries.length};
     allOrders.forEach(o=>{orderTypeKeys(o).forEach(k=>counts[k]=(counts[k]||0)+1);if(orderTypeKey(o)==='mixed')counts.mixed++;});
-    const queryOrder=o=>[o.order_code,o.customer_name,o.phone,o.business,o.address,orderTypeLabel(o),...orderLines(o.id).map(l=>[l.item_name,l.item_code,l.item_type].join(' '))].join(' ').toLowerCase().includes(q);
+    const queryOrder=o=>[o.order_code,o.customer_name,...idCardNames(orderLines(o.id)),o.phone,o.business,o.address,orderTypeLabel(o),...orderLines(o.id).map(l=>[l.item_name,l.item_code,l.item_type].join(' '))].join(' ').toLowerCase().includes(q);
     const queryEnquiry=e=>[e.id,e.customers?.name,e.customers?.phone,e.payload?.itemTitle,e.payload?.categoryName,e.payload?.title,JSON.stringify(e.payload||{})].join(' ').toLowerCase().includes(q);
     const selectedOrders=allOrders.filter(o=>(filter==='All'||filter==='New'&&isNewOrder(o)||filter==='mixed'&&orderTypeKey(o)==='mixed'||orderTypeKeys(o).includes(filter))&&(status==='All'||o.status===status)&&(!q||queryOrder(o)));
     const selectedEnquiries=(['All','enquiries'].includes(filter)&&status==='All')?(filter==='All'?standaloneEnquiries:allEnquiries).filter(e=>!q||queryEnquiry(e)):[];
-    const cards=[...selectedOrders.map(o=>({kind:'order',created_at:o.created_at,record:o})),...selectedEnquiries.map(e=>({kind:'enquiry',created_at:e.created_at,record:e}))].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const cards=[...selectedOrders.map(o=>({kind:'order',created_at:o.created_at,record:o})),...selectedEnquiries.map(e=>({kind:'enquiry',created_at:e.created_at,record:e}))].sort((a,b)=>receivedOrderCompare(a.record,b.record));
     const html=cards.map(row=>{
       if(row.kind==='enquiry'){
         const e=row.record,p=e.payload||{},team=e.event_type==='team_design_enquiry',title=team?'Team design enquiry':p.itemTitle||p.title||'Custom Catalogue enquiry';
         return '<article class="portal-summary-card order-inbox-card" data-open-enquiry="'+esc(e.id)+'" tabindex="0"><div class="summary-main"><span class="order-type-tag">Enquiry</span><b>'+esc(title)+'</b><small>'+esc(e.customers?.name||'Customer')+' · '+esc(e.customers?.phone||'')+'</small></div><div class="summary-meta"><b>'+esc(team?'Team Customisable':'Custom Catalogue')+'</b><small>'+esc(new Date(e.created_at).toLocaleString())+'</small></div><div class="summary-status"><span>Enquiry</span></div><button type="button" class="summary-open" data-open-enquiry="'+esc(e.id)+'">View</button></article>';
       }
       const o=row.record,lines=orderLines(o.id),pieces=lines.reduce((n,l)=>n+Number(l.qty||0),0);
-      return '<article class="portal-summary-card order-inbox-card" data-open-order="'+esc(o.id)+'" tabindex="0"><div class="summary-main"><span>#'+esc(o.order_code||o.id)+' · '+esc(orderTypeLabel(o))+'</span><b>'+esc(o.customer_name||o.business||'Customer')+'</b><small>'+esc(o.phone||'')+'</small>'+(lines.length?'<span class="historical-order-mini">'+(savedOrderItemImage(lines[0])?'<img src="'+esc(S.cdnImageUrl(savedOrderItemImage(lines[0])))+'" alt="Ordered item" loading="lazy">':'')+'<small>'+esc(lines[0].item_name||'Ordered item')+(lines.length>1?' + '+(lines.length-1)+' more':'')+'</small></span>':'')+'</div><div class="summary-meta"><b>'+pieces+' pcs · '+lines.length+' item'+(lines.length===1?'':'s')+'</b><small>'+esc(new Date(o.created_at).toLocaleString())+'</small></div><div class="summary-status"><b>'+money(o.total||0)+'</b><span>'+esc(o.status||'Confirmed')+'</span></div><button type="button" class="summary-open" data-open-order="'+esc(o.id)+'">View details</button></article>';
+      return '<article class="portal-summary-card order-inbox-card" data-open-order="'+esc(o.id)+'" tabindex="0"><div class="summary-main"><span>'+receivedOrderLabel(receivedNumbers.get(String(o.id)))+'#'+esc(o.order_code||o.id)+' · '+esc(orderTypeLabel(o))+'</span><b>'+esc(orderPersonName(o,lines))+'</b><small>'+esc(o.phone||'')+'</small>'+(lines.length?'<span class="historical-order-mini">'+(savedOrderItemImage(lines[0])?'<img src="'+esc(S.cdnImageUrl(savedOrderItemImage(lines[0])))+'" alt="Ordered item" loading="lazy">':'')+'<small>'+esc(lines[0].item_name||'Ordered item')+(lines.length>1?' + '+(lines.length-1)+' more':'')+'</small></span>':'')+'</div><div class="summary-meta"><b>'+pieces+' pcs · '+lines.length+' item'+(lines.length===1?'':'s')+'</b><small>'+esc(new Date(o.created_at).toLocaleString())+'</small></div><div class="summary-status"><b>'+money(o.total||0)+'</b><span>'+esc(o.status||'Confirmed')+'</span></div><button type="button" class="summary-open" data-open-order="'+esc(o.id)+'">View details</button></article>';
     }).join('');
     const statuses=['All','Confirmed','Processing','Ready','Dispatched','Completed','Cancelled'];
     return '<section class="clean-card compact-portal-section unified-order-inbox"><div class="panel-head"><div><p class="tag">ORDER MANAGEMENT</p><h1>Orders</h1><p>All customer orders and enquiries, separated by their actual order source.</p></div><button class="ghost-btn" data-action="refresh-data">Refresh</button></div>'+
       '<button type="button" class="new-orders-card '+(filter==='New'?'active':'')+'" data-order-filter="New" aria-label="View '+fresh.length+' new orders"><span class="new-orders-label">New Orders</span><strong>'+fresh.length+'</strong><small>Tap to view new orders and open their full details</small></button>'+
-      '<div class="order-toolbar"><label class="order-search-label"><span>Search orders</span><input id="orderSearch" type="search" value="'+esc(state.orderQuery)+'" placeholder="Order code, customer, item or phone"></label><div class="order-type-filters" role="group" aria-label="Filter by order type">'+categoryDefs.map(([key,title])=>'<button type="button" data-order-filter="'+key+'" aria-pressed="'+(filter===key?'true':'false')+'" class="'+(filter===key?'active':'')+'">'+esc(title)+' <small>'+Number(counts[key]||0)+'</small></button>').join('')+'</div><div class="order-status-filters" role="group" aria-label="Filter by order status">'+statuses.map(st=>'<button type="button" data-order-status-filter="'+st+'" class="'+(status===st?'active':'')+'">'+(st==='All'?'All statuses':st)+'</button>').join('')+'</div></div><div class="order-result-count">'+cards.length+' result'+(cards.length===1?'':'s')+'</div><div class="portal-summary-list">'+(html||'<div class="empty-admin">No orders or enquiries match this filter.</div>')+'</div></section>'+
+      '<div class="order-toolbar"><label class="order-search-label"><span>Search orders</span><input id="orderSearch" type="search" value="'+esc(state.orderQuery)+'" placeholder="Order code, customer, item or phone"></label><div class="order-type-filters" role="group" aria-label="Filter by order type">'+categoryDefs.map(([key,title])=>'<button type="button" data-order-filter="'+key+'" aria-pressed="'+(filter===key?'true':'false')+'" class="'+(filter===key?'active':'')+'">'+esc(title)+' <small>'+Number(counts[key]||0)+'</small></button>').join('')+'</div><div class="order-status-filters" role="group" aria-label="Filter by order status">'+statuses.map(st=>'<button type="button" data-order-status-filter="'+st+'" class="'+(status===st?'active':'')+'">'+(st==='All'?'All statuses':st)+'</button>').join('')+'</div></div><div class="order-result-count">'+selectedOrders.length+' received order'+(selectedOrders.length===1?'':'s')+' · '+cards.length+' result'+(cards.length===1?'':'s')+'</div><div class="portal-summary-list">'+(html||'<div class="empty-admin">No orders or enquiries match this filter.</div>')+'</div></section>'+
       orderDetailModal(orderById(state.detailOrderId))+enquiryDetailModal(enquiryById(state.detailEnquiryId));
   }
   async function loadCustomerDirectory(force=false){
@@ -1739,12 +1937,13 @@
     root.querySelectorAll('[data-item-move]').forEach(b=>b.addEventListener('click',()=>moveItem(b.dataset.id,b.dataset.itemMove)));
     root.querySelector('[data-separate-variants]')?.addEventListener('change',async e=>{const files=[...e.target.files||[]];if(!files.length)return;syncCustomItemEditor();const editor=state.customItemEditor,cfg=uniformConfig(editor);e.target.disabled=true;let count=0;try{for(const file of files){const url=await B.uploadImage(file,'custom-catalog/variants'),id='custom-'+crypto.randomUUID(),base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim()||'Variant';let name=base,n=2;while(uniformAllVariants(cfg).some(v=>v.name.toLowerCase()===name.toLowerCase()))name=base+' '+n++;cfg.top.push({...defaultUniformVariant(id,name),enabled:true,images:[url]});cfg.variant_order.push(id);count++;applyUniformConfig(editor,cfg);}notify(count+' variants added. Set sizes and stock, then save.');}catch(err){notify(count+' variants added. '+(err.message||'Upload failed; retry remaining images.'));}finally{render();}});
 
-    root.querySelector('#portalLogin')?.addEventListener('submit',async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"]');if(button.disabled)return;button.disabled=true;button.textContent='Signing in…';state.error='';const fd=new FormData(e.currentTarget);try{state.profile=await B.staffSignIn(fd.get('username'),fd.get('password'));if(!roleOkay()){render();return;}await loadAll();if(state.view==='idCardOrders')void loadIdCardOrders();}catch(err){state.error=err.message||'Login failed';render();}});
+    root.querySelector('#portalLogin')?.addEventListener('submit',async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"]');if(button.disabled)return;button.disabled=true;button.textContent='Signing in…';state.error='';const fd=new FormData(e.currentTarget);try{state.profile=await B.staffSignIn(fd.get('username'),fd.get('password'));if(!roleOkay()||isIdCardPhotoPage){render();return;}await loadAll();if(state.view==='idCardOrders')void loadIdCardOrders();}catch(err){state.error=err.message||'Login failed';render();}});
     root.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>{const previousView=state.view;state.view=x.dataset.view;state.menu=false;state.editor=null;state.customItemEditor=null;state.customCatalogCategoryOpen='';state.customCatalogCategorySettings='';state.categoryEditor=null;state.customCategoryEditor=null;state.detailOrderId='';state.detailEnquiryId='';state.query='';render();if(state.view==='idCardOrders')void loadIdCardOrders();if(requested==='admin'&&['stock','customisable'].includes(previousView)&&['dashboard','orders','carts','activity','catalogEnquiries'].includes(state.view))void loadAll(true,true);if(state.view==='customers')void loadCustomerDirectory();if(state.view==='categories'&&requested==='admin')void refreshCategoryAudience();if(state.view==='accounts')void refreshCustomerLogins().then(()=>{if(state.view==='accounts')render();});else state.newCustomerLoginId='';window.scrollTo(0,0);}));
     root.querySelector('[data-action="menu"]')?.addEventListener('click',()=>{state.menu=!state.menu;render();});
     root.querySelectorAll('[data-action="logout"]').forEach(x=>x.addEventListener('click',async()=>{await B.staffSignOut();state.profile=null;clearIdCardOrderInbox();render();}));
     root.querySelector('#idCardOrderFilter')?.addEventListener('change',e=>{state.idCardOrderFilter=e.target.value;state.detailOrderId='';render();});
     root.querySelector('[data-action="download-id-card-orders"]')?.addEventListener('click',()=>void downloadIdCardOrders());
+    root.querySelector('[data-action="download-id-card-list-pdf"]')?.addEventListener('click',()=>void downloadIdCardListPdf());
     root.querySelector('[data-action="open-store"]')?.addEventListener('click',()=>location.href='index.html');
     root.querySelectorAll('[data-action="refresh-data"]').forEach(x=>x.addEventListener('click',()=>state.view==='idCardOrders'?loadIdCardOrders():state.view==='customers'?loadCustomerDirectory(true):loadAll(false)));root.querySelector('[data-action="customer-refresh"]')?.addEventListener('click',()=>loadCustomerDirectory(true));
     root.querySelector('#newRedeemCode')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;if(!form.reportValidity())return;const fd=new FormData(form),code=String(fd.get('code')||'').trim().toUpperCase(),amount=Number(fd.get('amount')),min_order_total=Number(fd.get('min_order_total')||0),max_uses=fd.get('max_uses')?Number(fd.get('max_uses')):null,expires_at=fd.get('expires_at')?new Date(fd.get('expires_at')).toISOString():null;if(!/^[A-Z0-9_-]{3,32}$/.test(code)||!(amount>0)){notify('Enter a valid code and discount.');return;}const button=form.querySelector('[type=submit]');button.disabled=true;try{const q=await sb().from('redeem_codes').insert({code,amount,min_order_total,max_uses,expires_at,active:true});if(q.error)throw q.error;const list=await sb().from('redeem_codes').select('*').order('created_at',{ascending:false});if(list.error)throw list.error;state.redeemCodes=list.data||[];render();notify('Redeem code created.');}catch(err){button.disabled=false;notify(err.message||'Could not create code. Run v164 SQL first.');}});
@@ -2022,7 +2221,7 @@
       catch(err){if(err?.name!=='AbortError')notify(err.message||'Could not share quotation PDF');}
       finally{btn.disabled=false;}
     }));
-    root.querySelectorAll('[data-order-json]').forEach(btn=>btn.addEventListener('click',()=>{const o=orderById(btn.dataset.orderJson);if(!o)return;downloadText(JSON.stringify(orderExportObject(o),null,2),'order-'+safeFileName(o.order_code||o.id)+'-details.json');downloadText(orderDetailsText(o),'order-'+safeFileName(o.order_code||o.id)+'-details.txt','text/plain');notify('Full order details downloaded.');}));
+    root.querySelectorAll('[data-order-json]').forEach(btn=>btn.addEventListener('click',()=>{const o=orderById(btn.dataset.orderJson);if(!o)return;downloadText(JSON.stringify(orderExportObject(o),null,2),(orderPersonFile(o)||'order-'+safeFileName(o.order_code||o.id)+'-details')+'.json');downloadText(orderDetailsText(o),(orderPersonFile(o)||'order-'+safeFileName(o.order_code||o.id)+'-details')+'.txt','text/plain');notify('Full order details downloaded.');}));
     root.querySelectorAll('[data-order-files]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{await downloadOrderFiles(btn.dataset.orderFiles);notify('Order files downloaded.');}catch(err){notify(err.message||'Could not download order files');}finally{btn.disabled=false;}}));
     root.querySelectorAll('[data-enquiry-pdf]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{await downloadEnquiryPdf(btn.dataset.enquiryPdf);notify('Enquiry PDF downloaded.');}catch(err){notify(err.message||'Could not create enquiry PDF');}finally{btn.disabled=false;}}));
     root.querySelectorAll('[data-enquiry-json]').forEach(btn=>btn.addEventListener('click',()=>{const e=enquiryById(btn.dataset.enquiryJson);if(!e)return;downloadText(JSON.stringify(enquiryExportObject(e),null,2),'enquiry-'+safeFileName(e.id)+'-details.json');notify('Enquiry details downloaded.');}));
@@ -2097,7 +2296,7 @@
   async function init(){
     if(!B?.configured?.()){state.loading=false;render();return;}
     render();try{state.profile=await B.staffProfile();}catch(err){state.error=err.message||'Could not load your account. Please try signing in again.';}
-    state.loading=false;if(state.profile&&roleOkay())await loadAll(true);else render();
+    state.loading=false;if(state.profile&&roleOkay()&&!isIdCardPhotoPage)await loadAll(true);else render();
   }
   init();
   setInterval(()=>{const live=(requested==='admin'&&['dashboard','orders','carts','activity','stock','customisable','catalogEnquiries'].includes(state.view))||(requested==='staff'&&state.view==='stock');if(!document.hidden&&state.profile&&roleOkay()&&state.view==='idCardOrders'&&!state.detailOrderId&&!state.idCardExportBusy){void loadIdCardOrders(true);return;}if(!document.hidden&&state.profile&&roleOkay()&&!state.loading&&!state.customItemEditor&&!state.editor&&!state.categoryEditor&&!state.customCategoryEditor&&live)loadAll(true,true);},60000);

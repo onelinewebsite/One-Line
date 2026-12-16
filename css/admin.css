@@ -2153,3 +2153,6 @@ html,body{background:#f6f2f7;color:#241c27}
 .id-card-visibility-badge{font-size:10px!important;font-weight:750;border-radius:5px;width:fit-content;padding:3px 7px;background:#e9f3ea;color:#296436}
 .id-card-visibility-badge.link{background:#f3e7f6;color:#70217d}
 .id-card-visibility-badge.disabled{background:#fbe8e8;color:#a32a38}
+
+/* Received order sequence (newest first). */
+.order-inbox-card .summary-main .order-received-number{display:inline-block;color:#302138;font-size:15px;font-weight:800;letter-spacing:0;line-height:1.15;vertical-align:baseline}
