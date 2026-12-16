@@ -1586,17 +1586,14 @@
     if(!window.jspdf?.jsPDF)throw new Error('PDF tool did not load. Refresh and try again.');
     const records=numberedIdCardSelection(selection),doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
     const left=12,right=198,pageBottom=280,width=right-left;
-    const ink=[25,25,25],muted=[90,90,90],linkColor=[18,82,160];
-    const dateText=value=>{const date=new Date(value);return Number.isFinite(date.getTime())?date.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':String(value||'—');};
-    const cash=value=>'INR '+Number(value||0).toFixed(2);
+    const ink=[25,25,25],muted=[90,90,90];
     const textVal=value=>String(value??'').replace(/\r\n?/g,'\n').replace(/\t/g,' ').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim()||'—';
     const logo=await sourceToPngData('/one-line-logo.webp');
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),scale=4,pxPerMm=96/25.4*scale;
     const fontFor=(size,bold)=>(bold?'700 ':'400 ')+(size*96/72*scale)+'px Arial, "Noto Sans Malayalam", "Nirmala UI", "Noto Sans", sans-serif';
     const unicode=value=>/[^\x20-\x7e]/.test(value);
-    const totalCards=records.reduce((count,record)=>count+record.lines.reduce((n,l)=>n+(l.design_json?.idCardEntries?.length||Number(l.qty||0)),0),0);
     const graphemes=value=>typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(value)].map(p=>p.segment):Array.from(value);
-    let y=0,activeOrder='',activeCard='';
+    let y=0;
     function setFont(size,bold,color){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);}
     function wrap(value,maxWidth,size,bold){
       const text=textVal(value);setFont(size,bold,ink);
@@ -1619,7 +1616,7 @@
       }
       return lines;
     }
-    function drawLine(value,x,top,maxWidth,size,bold,color,url=''){
+    function drawLine(value,x,top,maxWidth,size,bold,color){
       const h=size*0.352778*1.55;
       if(unicode(value)){
         ctx.font=fontFor(size,bold);
@@ -1627,11 +1624,8 @@
         canvas.width=w;canvas.height=Math.ceil(h*pxPerMm);ctx.font=fontFor(size,bold);
         ctx.textBaseline='middle';ctx.fillStyle='rgb('+color.join(',')+')';ctx.fillText(value,0,canvas.height/2);
         doc.addImage(canvas.toDataURL('image/png'),'PNG',x,top,w/pxPerMm,canvas.height/pxPerMm);
-        if(url)doc.link(x,top,Math.max(1,w/pxPerMm),h,{url});
       }else{
-        setFont(size,bold,color);
-        doc.text(value,x,top+size*0.352778*1.1);
-        if(url)doc.link(x,top,Math.max(1,Math.min(maxWidth,doc.getTextWidth(value))),h,{url});
+        setFont(size,bold,color);doc.text(value,x,top+size*0.352778*1.1);
       }
       return h;
     }
@@ -1639,56 +1633,20 @@
       const ratio=Math.min(25/logo.width,18/logo.height);
       doc.addImage(logo.data,'PNG',left,9,logo.width*ratio,logo.height*ratio,'ONE_LINE_LIST_LOGO');
       setFont(15,true,ink);doc.text('ID Card Order List',45,16);
-      setFont(9,false,muted);doc.text(records.length+' orders  |  '+totalCards+' cards',45,23);
-      doc.setDrawColor(185,185,185);doc.setLineWidth(.25);doc.line(left,30,right,30);y=34;
+      setFont(9,false,muted);doc.text(records.length+' names',45,23);
+      doc.setDrawColor(185,185,185);doc.setLineWidth(.25);doc.line(left,30,right,30);y=36;
     }
-    function ensure(height){if(y+height>pageBottom){
-      doc.addPage();header();
-      if(activeOrder){const context='Continued: '+activeOrder+(activeCard?' / '+activeCard:'');for(const line of wrap(context,width,9,true))y+=drawLine(line,left,y,width,9,true,muted);y+=2;}
-    }}
-    function write(value,{x=left,maxWidth=right-x,size=10,bold=false,color=ink,url='',gap=0.8}={}){
+    function ensure(height){if(y+height>pageBottom){doc.addPage();header();}}
+    function write(value,{x=left,maxWidth=right-x,size=11,bold=false,color=ink,gap=1.3}={}){
       for(const line of wrap(value,maxWidth,size,bold)){
-        const h=size*.352778*1.55;ensure(h);y+=drawLine(line,x,y,maxWidth,size,bold,color,url);
+        const h=size*.352778*1.55;ensure(h);y+=drawLine(line,x,y,maxWidth,size,bold,color);
       }
       y+=gap;
     }
-    function field(label,value,opts={}){write(label+': '+textVal(value),opts);}
-    function rule(){if(y+4>pageBottom)return;doc.setDrawColor(205,205,205);doc.setLineWidth(.2);doc.line(left,y,right,y);y+=4;}
-    header();write(title,{size:11,bold:true});write('Exported: '+dateText(new Date()),{size:9,color:muted,gap:3});
-    write('Photo links require an active One-Line admin session.',{size:9,color:muted,gap:4});
+    header();
     for(const {order:o,lines,number} of records){
       if(state.profile!==owner)throw new Error('Admin session changed. Download cancelled.');
-      activeOrder='';activeCard='';ensure(27);activeOrder='Order '+receivedOrderNumber(number)+' / '+(o.order_code||o.id);
-      const pieces=lines.reduce((n,l)=>n+Number(l.qty||0),0),amount=lines.reduce((n,l)=>n+Number(l.qty||0)*Number(l.unit_price||0),0),m=o.metadata||{},recipient=m.deliveryRecipient||{},account=m.account||{};
-      write(receivedOrderNumber(number)+'. '+orderPersonName(o,lines),{bold:true,size:12,gap:1});
-      write('Order: '+(o.order_code||o.id)+'  |  '+dateText(o.created_at)+'  |  '+(o.status||'Confirmed'),{size:9,color:muted});
-      write('Cards: '+pieces+'  |  Selected item amount: '+cash(amount)+'  |  Full order total: '+cash(o.total),{size:9});
-      for(const [label,val] of [['Account name',account.name||(o.customer_id?o.customer_name:'')],['Account phone',account.phone||o.phone],['Delivery recipient',recipient.name],['Delivery phone',recipient.phone],['Address',recipient.address||o.address],['Business / institution',o.business||account.businessName],['Delivery method',o.delivery],['Payment method',o.payment],['Remarks',m.remarks],['Redeem code',m.redeem?.code],['Discount',m.redeem?.discount!==undefined?cash(m.redeem.discount):'']]){
-        if(val!==null&&val!==undefined&&String(val).trim())field(label,val,{size:9});
-      }
-      let cardNo=0;
-      for(const l of lines){
-        activeCard='';const d=l.design_json||{},fields=d.idCardFields||[],rows=d.idCardEntries||[];
-        ensure(20);
-        const variant=[d.itemTitle||l.item_name||'ID Card',d.variantName,l.item_code?'Code '+l.item_code:''].filter(Boolean).join(' / ');
-        write(variant,{size:10,bold:true,gap:.5});
-        write('Quantity: '+Number(l.qty||0)+'  |  Unit rate: '+cash(l.unit_price)+'  |  Amount: '+cash(Number(l.qty||0)*Number(l.unit_price||0)),{size:9,color:muted});
-        for(const [index,row] of rows.entries()){
-          activeCard='';ensure(17);activeCard='Card '+receivedOrderNumber(++cardNo);
-          write(activeCard+' - '+S.idCardPersonName(fields,row,index),{x:left+3,maxWidth:width-3,size:10,bold:true,gap:.4});
-          for(const [fieldIndex,f] of fields.entries()){
-            const value=row[f.id]??'',label=f.title||f.id;
-            if(f.type==='image'&&value){
-              const url=idCardPhotoLink(l,index,fieldIndex)[ID_CARD_LINK];
-              write(label+': Download image',{x:left+6,maxWidth:width-6,size:10,color:linkColor,url});
-            }else field(label,value,{x:left+6,maxWidth:width-6,size:10});
-          }
-          if(!fields.length)write('No saved form fields.',{x:left+6,color:muted,size:9});
-          y+=2;
-        }
-        if(!rows.length)write('No saved card entries.',{x:left+3,color:muted,size:9});
-      }
-      activeCard='';activeOrder='';rule();
+      write(receivedOrderNumber(number)+'. '+orderPersonName(o,lines),{size:11,bold:false,gap:2});
     }
     const pages=doc.getNumberOfPages();
     for(let page=1;page<=pages;page++){doc.setPage(page);setFont(9,false,muted);doc.text('Page '+page+' / '+pages,right,289,{align:'right'});}
