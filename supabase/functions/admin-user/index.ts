@@ -78,6 +78,67 @@ Deno.serve(async(req)=>{
 
     if(action==='admin_feed')return json({ok:true,...await adminFeed(db,String(body.syncToken||''))})
 
+    if(action==='delete_order'){
+      const orderId=String(body.orderId||'')
+      if(!validUUID(orderId))return json({error:'Invalid order ID.'},400)
+      // This function already verifies the real Supabase bearer token and active
+      // Admin profile. The SQL RPC checks that role again in the delete transaction.
+      const result=await db.rpc('one_line_admin_delete_order',{
+        p_order_id:orderId,p_actor_id:portal.user.id
+      })
+      if(result.error)return json({error:result.error.code==='42501'
+        ?'Admin authorization required.'
+        :'Could not delete order. Verify v253 SQL is installed and try again.'},result.error.code==='42501'?403:400)
+      if(!result.data||(!result.data.deleted&&!result.data.alreadyMissing))
+        return json({error:'Deletion could not be confirmed. Refresh orders before retrying.'},500)
+
+      // The DB transaction has committed. Delete only server-queued, exclusive
+      // guest ID card photos through Storage API (never delete storage.objects).
+      // Keep failed paths queued so a later Admin deletion can retry. A failed
+      // storage request cannot resurrect already-deleted database records.
+      let cleanupPending=false
+      const cleanupTable='one_line_deleted_order_photo_cleanup'
+      async function cleanPhotoBatch(rows:any[]){
+        if(!rows.length)return
+        const paths=[...new Set<string>(rows.map(r=>String(r.path)))]
+        if(paths.some(path=>! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg$/i.test(path)))
+          throw new Error('Invalid queued photo path.')
+        const removed=await db.storage.from('id-card-photos').remove(paths)
+        if(removed.error)throw removed.error
+        // Remove the queue entries only after Storage acknowledges the request.
+        for(const id of new Set<string>(rows.map(r=>String(r.order_id)))){
+          const done=await db.from(cleanupTable).delete().eq('order_id',id)
+            .in('path',rows.filter(r=>String(r.order_id)===id).map(r=>r.path))
+          if(done.error)throw done.error
+        }
+      }
+      try{
+        // Current order first; cap batches to keep the Edge request bounded.
+        for(let i=0;i<10;i++){
+          const pending=await db.from(cleanupTable).select('order_id,path').eq('order_id',orderId).limit(100)
+          if(pending.error)throw pending.error
+          if(!pending.data?.length)break
+          await cleanPhotoBatch(pending.data)
+        }
+        const left=await db.from(cleanupTable).select('path',{count:'exact',head:true}).eq('order_id',orderId)
+        if(left.error)throw left.error
+        cleanupPending=Number(left.count||0)>0
+      }catch(error){
+        cleanupPending=true
+        console.error('Order deleted; private photo cleanup pending:',orderId)
+      }
+      // Best-effort retry for photos from prior successful order deletions.
+      // This is bounded and never changes the outcome of the current deletion.
+      try{
+        const older=await db.from(cleanupTable).select('order_id,path').neq('order_id',orderId)
+          .order('created_at',{ascending:true}).limit(100)
+        if(!older.error)await cleanPhotoBatch(older.data||[])
+      }catch(_){/* queued paths are retained for a later retry */}
+      return json({ok:true,deleted:result.data.deleted===true,
+        alreadyMissing:result.data.alreadyMissing===true,cleanupPending})
+    }
+
+
 
     // Customer Login IDs are high-entropy bearer credentials (not public user IDs).
     // Only a verified active administrator may issue or revoke them.

@@ -5,6 +5,7 @@
   const requested=(document.body.dataset.portalRole||'admin').toLowerCase();
   const esc=S.esc,money=S.money;
   const state={profile:null,view:'customCatalog',loading:true,error:'',toast:'',menu:false,products:[],categories:[],subcategories:[],orders:[],orderItems:[],idCardOrders:[],idCardOrderItems:[],idCardOrdersLoaded:false,idCardOrdersLoading:false,idCardOrdersError:'',idCardOrderFilter:'All',idCardExportBusy:false,activity:[],customers:[],customerAddresses:[],customerDataLoaded:false,customerDataLoading:false,customerDataError:'',carts:[],profiles:[],customerLoginKeys:[],customerLoginLoading:false,categoryAccessGrants:{},categoryAccessLoaded:false,categoryAccessLoading:false,newCustomerLoginId:'',customCatalogCategories:[],customCatalogItems:[],customCatalogFabrics:[],customSportswearFabrics:[],customSportswearTypes:[],customPrintTypes:[],redeemCodes:[],enquiries:[],settings:S.getSettings?.()||{},customSchemaReady:true,sportswearSchemaReady:true,editor:null,editSections:{},editFields:{},categoryEditor:null,categoryType:'custom',customCategoryEditor:null,customItemEditor:null,query:'',orderQuery:'',orderFilter:'All',orderStatusFilter:'All',customerQuery:'',customerSearchOpen:false,enquiryQuery:'',catalogEnquiryQuery:'',customCatalogQuery:'',customCatalogSearchOpen:false,customCatalogCategoryOpen:'',adminCatalogueShown:{},productCategoryFilter:'',staffStockMode:'sold',detailOrderId:'',detailEnquiryId:''};
+  const deletingOrderIds=new Set(),deletedOrderIds=new Set();
   const portalBusyEnabled=['admin','management','staff'].includes(requested);
   const portalBusy={pending:0,session:false,armUntil:0,hideTimer:null};
   function portalBusyElement(){
@@ -1173,6 +1174,62 @@
   }
   function downloadText(text,name,type='application/json'){downloadBlob(new Blob([text],{type:type+';charset=utf-8'}),name);}
   function orderById(id){return (state.view==='idCardOrders'?state.idCardOrders:state.orders).find(o=>String(o.id)===String(id));}
+  function canDeleteOrders(){return requested==='admin'&&state.profile?.role==='admin'&&state.profile?.active===true;}
+  function orderDeleteButton(o){
+    if(!o||!canDeleteOrders())return '';
+    const busy=deletingOrderIds.has(String(o.id));
+    return '<button type="button" class="danger-link" data-delete-order="'+esc(o.id)+'" '+(busy?'disabled':'')+'>'+(busy?'Deleting…':'Delete order')+'</button>';
+  }
+  function linkedEnquiryOrder(e){
+    const id=String(e?.payload?.orderId||e?.payload?.order_id||'');
+    return state.orders.find(o=>String(o.id)===id&&String(o.customer_id||'')===String(e.customer_id||''));
+  }
+  function pruneDeletedOrders(){
+    if(!deletedOrderIds.size)return;
+    const orderKept=o=>!deletedOrderIds.has(String(o.id));
+    const lineKept=l=>!deletedOrderIds.has(String(l.order_id));
+    const activityKept=e=>!deletedOrderIds.has(String(e.payload?.orderId||e.payload?.order_id||e.order_id||''));
+    state.orders=state.orders.filter(orderKept);state.orderItems=state.orderItems.filter(lineKept);
+    state.idCardOrders=state.idCardOrders.filter(orderKept);state.idCardOrderItems=state.idCardOrderItems.filter(lineKept);
+    state.enquiries=state.enquiries.filter(activityKept);state.activity=state.activity.filter(activityKept);
+    if(state.idCardOrderFilter!=='All'&&!idCardOrderGroups().some(g=>g.key===state.idCardOrderFilter))state.idCardOrderFilter='All';
+  }
+  async function deleteOrder(id){
+    id=String(id||'');
+    if(!canDeleteOrders()||deletingOrderIds.has(id))return;
+    const order=[...state.orders,...state.idCardOrders].find(o=>String(o.id)===id);
+    if(!order)return;
+    const message='Permanently delete order #'+String(order.order_code||id)+' and every item in it? This also removes it from the customer’s order history. This cannot be undone.\n\nStock and payments will not be changed. Cancel the order first if you need to restore tracked stock.';
+    if(!window.confirm(message))return;
+    const owner=state.profile;deletingOrderIds.add(id);render();
+    try{
+      const result=await sb().functions.invoke('admin-user',{body:{action:'delete_order',orderId:id}});
+      if(result.error){
+        let detail='';
+        try{detail=(await result.error.context?.json())?.error||'';}catch(_){}
+        throw new Error(detail||'Could not confirm deletion. Refresh before trying again.');
+      }
+      if(!result.data?.ok||(!result.data.deleted&&!result.data.alreadyMissing))
+        throw new Error(result.data?.error||'Could not confirm deletion. Refresh before trying again.');
+      // Only remove the local records after the server confirms deletion.
+      deletedOrderIds.add(id);pruneDeletedOrders();
+      if(state.profile!==owner)return;
+      if(state.detailOrderId===id)state.detailOrderId='';
+      if(!enquiryById(state.detailEnquiryId))state.detailEnquiryId='';
+      render();
+      if(result.data.cleanupPending)window.alert('Order deleted from the database. Some private guest photos could not be removed yet; cleanup is queued for retry.');
+      notify(result.data.alreadyMissing?'Order already deleted.':'Order permanently deleted.');
+      // A refresh rebuilds counts and the customer/enquiry views from the server.
+      void loadAll(true);
+      if(state.idCardOrdersLoaded||state.view==='idCardOrders')void loadIdCardOrders(true);
+    }catch(err){
+      if(state.profile===owner)notify(err.message||'Could not delete order. Refresh and retry.');
+    }finally{
+      deletingOrderIds.delete(id);
+      if(state.profile===owner)render();
+    }
+  }
+
   function enquiryById(id){return state.enquiries.find(e=>String(e.id)===String(id));}
   // Types are inferred from saved order_items; legacy orders need no migration.
   const ORDER_TYPE_LABELS={designer:'01 Customize Your Apparel',catalogue:'Custom Catalogue',uniform:'Uniform',idCard:'ID Card',team:'Team Customisable',ready:'Ready Made',mixed:'Mixed Orders',enquiries:'Enquiries'};
@@ -1262,7 +1319,7 @@
     const uniformSizeText=u?.sizeQuantities&&typeof u.sizeQuantities==='object'?Object.entries(u.sizeQuantities).filter(([,q])=>Number(q)>0).map(([sz,q])=>sz+' × '+q).join(', '):u?.size||'—';
     const uniformStock=u?'<span><b>Sizes</b>'+esc(uniformSizeText)+'</span><span><b>Total requested</b>'+esc(String(u.totalQty??'—'))+' pcs</span><span><b>Top ready stock</b>'+esc(String(u.top?.availableStock??'—'))+' pcs</span><span><b>Bottom ready stock</b>'+esc(String(u.bottom?.availableStock??'—'))+' pcs</span><span><b>Ready now</b>'+esc(String(u.readyNowQty??u.completeSetStock??'—'))+' sets</span><span><b>To make</b>'+esc(String(u.productionQty??'—'))+' sets</span>':'';
     const body=team?'<div class="team-admin-designs">'+[['front',front],['back',back]].map(([side,d])=>'<div class="team-admin-design-card"><b>'+side+'</b>'+img(teamDesignSource(d),side)+(teamDesignSource(d)?'<button type="button" data-team-download-asset="'+esc(e.id)+'" data-team-side="'+side+'" data-team-kind="composite">Download final</button>':'')+(teamDesignSource(d,'background')?'<button type="button" data-team-download-asset="'+esc(e.id)+'" data-team-side="'+side+'" data-team-kind="background">Download original</button>':'')+'</div>').join('')+'</div><div class="team-admin-roster"><div class="team-admin-roster-head"><h3>Player list</h3><span>'+Number((p.roster||[]).length)+' players</span></div><pre class="detail-roster">'+esc(teamRosterText(p))+'</pre></div>'+teamLogoGallery(front,back,{enquiryId:e.id}):'<div class="detail-enquiry-grid">'+(images.length?'<div class="detail-image-grid">'+images.slice(0,8).map(src=>img(src,p.itemTitle||'Enquiry')).join('')+'</div>':'')+'<div class="detail-kv"><span><b>Item</b>'+esc(p.itemTitle||p.title||'Custom Catalogue')+'</span><span><b>Category</b>'+esc(p.categoryName||'—')+'</span><span><b>Selected</b>'+esc(opts||'—')+'</span><span><b>Rate</b>'+esc(rate)+'</span>'+(Array.isArray(p.selectedPrints)&&p.selectedPrints.length?'<span class="wide"><b>Prints</b>'+p.selectedPrints.map(v=>esc([v.name,v.sizeLabel,'× '+v.qty,'@ '+money(v.rate)].filter(Boolean).join(' · '))).join(' | ')+'</span><span><b>Print subtotal</b>'+money(p.printsTotal||0)+'</span><span><b>Total</b>'+money(p.totalAmount||0)+'</span>':'')+uniformStock+'<span class="wide"><b>Description</b>'+esc(p.itemDescription||p.description||'—')+'</span></div></div>';
-    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ENQUIRY</span><h2>'+esc(team?'Team design':p.itemTitle||p.title||'Custom Catalogue')+'</h2><small>'+esc(e.customers?.name||'Customer')+' · '+esc(e.customers?.phone||'')+' · '+esc(new Date(e.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-enquiry-pdf="'+esc(e.id)+'">'+I('download')+' PDF</button><button type="button" data-enquiry-json="'+esc(e.id)+'">'+I('download')+' Details</button>'+'<button type="button" data-enquiry-files="'+esc(e.id)+'">'+I('download')+' All files</button>'+(team?'<button type="button" data-team-copy-roster="'+esc(e.id)+'">Copy player list</button>':'')+'</div><div class="portal-detail-body">'+body+'<details class="order-design-raw"><summary>Full saved data</summary><pre>'+esc(JSON.stringify(p,null,2))+'</pre></details></div></section></div>';
+    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ENQUIRY</span><h2>'+esc(team?'Team design':p.itemTitle||p.title||'Custom Catalogue')+'</h2><small>'+esc(e.customers?.name||'Customer')+' · '+esc(e.customers?.phone||'')+' · '+esc(new Date(e.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-enquiry-pdf="'+esc(e.id)+'">'+I('download')+' PDF</button><button type="button" data-enquiry-json="'+esc(e.id)+'">'+I('download')+' Details</button>'+'<button type="button" data-enquiry-files="'+esc(e.id)+'">'+I('download')+' All files</button>'+(team?'<button type="button" data-team-copy-roster="'+esc(e.id)+'">Copy player list</button>':'')+orderDeleteButton(linkedEnquiryOrder(e))+'</div><div class="portal-detail-body">'+body+'<details class="order-design-raw"><summary>Full saved data</summary><pre>'+esc(JSON.stringify(p,null,2))+'</pre></details></div></section></div>';
   }
   function enquirySectionView(kind){
     const catalogue=kind==='catalogue',eventType=catalogue?'custom_catalog_enquiry':'team_design_enquiry',queryKey=catalogue?'catalogEnquiryQuery':'enquiryQuery',q=String(state[queryKey]||'').trim().toLowerCase();
@@ -1410,7 +1467,7 @@
   }
   function orderDetailModal(o){
     if(!o)return'';const statuses=['Confirmed','Processing','Ready','Dispatched','Completed','Cancelled'],lines=orderLines(o.id);
-    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet order-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ORDER #'+esc(o.order_code)+' · '+esc(orderTypeLabel(o))+'</span><h2>'+esc(orderPersonName(o,lines))+'</h2><small>'+esc(o.phone||'')+' · '+esc(new Date(o.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-order-pdf="'+esc(o.id)+'">'+I('download')+' PDF</button><button type="button" data-order-share-pdf="'+esc(o.id)+'">'+I('share')+' Share PDF</button><button type="button" data-order-share-quotation="'+esc(o.id)+'">'+I('share')+' Share Quotation</button><button type="button" data-order-json="'+esc(o.id)+'">'+I('download')+' Full details</button><button type="button" data-order-files="'+esc(o.id)+'">'+I('download')+' All files</button></div><div class="portal-detail-body"><div class="order-detail-customer">'+(idCardNames(lines).length?'<span><b>Ordered person</b>'+esc(orderPersonName(o,lines))+'</span>':'')+'<span><b>Account owner</b>'+esc((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.name||o.metadata?.account?.name||(o.customer_id?o.customer_name:'')||'—')+'</span><span><b>Account phone</b>'+orderPhoneContact((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.phone||o.metadata?.account?.phone||o.phone,'Account phone')+'</span><span><b>Delivery recipient</b>'+esc(o.metadata?.deliveryRecipient?.name||o.customer_name||'—')+'</span><span><b>Delivery phone</b>'+orderPhoneContact(o.metadata?.deliveryRecipient?.phone||o.phone,'Delivery phone')+'</span><span><b>Delivery address</b>'+esc(o.metadata?.deliveryRecipient?.address||o.address||'—')+'</span><span><b>Total</b>'+money(o.total||0)+'</span>'+(o.metadata?.redeem?.code?'<span><b>Redeem</b>'+esc(o.metadata.redeem.code)+' · −'+money(o.metadata.redeem.discount||0)+'</span>':'')+(o.metadata?.remarks?'<span class="order-remarks"><b>Remarks</b>'+esc(o.metadata.remarks)+'</span>':'')+'<span><b>Delivery</b>'+esc(o.delivery||'—')+'</span><span><b>Payment</b>'+esc(o.payment||'—')+'</span><span><b>Address</b>'+esc(o.address||'—')+'</span><div class="order-expected-delivery"><label><b>Expected delivery date</b><input type="date" data-expected-date-input="'+esc(o.id)+'" value="'+esc(o.metadata?.expected_delivery_date||'')+'" disabled></label><button type="button" data-order-delivery-save="'+esc(o.id)+'">Edit</button></div><label><b>Status</b><select data-order-status="'+esc(o.id)+'">'+statuses.map(s=>'<option '+(o.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label></div><div class="order-detail-lines">'+lines.map(l=>'<article class="order-detail-line"><div class="order-detail-line-head">'+(savedOrderItemImage(l)?'<img class="historical-order-line-image" src="'+esc(S.cdnImageUrl(savedOrderItemImage(l)))+'" alt="Ordered item photo" loading="lazy">':'')+'<div><b>'+esc(l.item_name)+'</b><small>'+esc([l.item_code,l.color,l.size,orderLineLabel(l)].filter(Boolean).join(' · '))+'</small></div><span>× '+Number(l.qty||1)+'</span><strong>'+money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))+'</strong></div>'+customOrderDesignHtml(l,o)+'</article>').join('')+'</div><details class="order-design-raw"><summary>Full order data</summary><pre>'+esc(JSON.stringify(orderExportObject(o),null,2))+'</pre></details></div></section></div>';
+    return '<div class="portal-detail-backdrop" data-close-detail><section class="portal-detail-sheet order-detail-sheet" role="dialog" aria-modal="true"><header class="portal-detail-head"><div><span>ORDER #'+esc(o.order_code)+' · '+esc(orderTypeLabel(o))+'</span><h2>'+esc(orderPersonName(o,lines))+'</h2><small>'+esc(o.phone||'')+' · '+esc(new Date(o.created_at).toLocaleString())+'</small></div><button type="button" class="detail-close" data-close-detail>×</button></header><div class="detail-actions"><button type="button" data-order-pdf="'+esc(o.id)+'">'+I('download')+' PDF</button><button type="button" data-order-share-pdf="'+esc(o.id)+'">'+I('share')+' Share PDF</button><button type="button" data-order-share-quotation="'+esc(o.id)+'">'+I('share')+' Share Quotation</button><button type="button" data-order-json="'+esc(o.id)+'">'+I('download')+' Full details</button><button type="button" data-order-files="'+esc(o.id)+'">'+I('download')+' All files</button>'+orderDeleteButton(o)+'</div><div class="portal-detail-body"><div class="order-detail-customer">'+(idCardNames(lines).length?'<span><b>Ordered person</b>'+esc(orderPersonName(o,lines))+'</span>':'')+'<span><b>Account owner</b>'+esc((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.name||o.metadata?.account?.name||(o.customer_id?o.customer_name:'')||'—')+'</span><span><b>Account phone</b>'+orderPhoneContact((state.customers||[]).find(c=>String(c.id)===String(o.customer_id))?.phone||o.metadata?.account?.phone||o.phone,'Account phone')+'</span><span><b>Delivery recipient</b>'+esc(o.metadata?.deliveryRecipient?.name||o.customer_name||'—')+'</span><span><b>Delivery phone</b>'+orderPhoneContact(o.metadata?.deliveryRecipient?.phone||o.phone,'Delivery phone')+'</span><span><b>Delivery address</b>'+esc(o.metadata?.deliveryRecipient?.address||o.address||'—')+'</span><span><b>Total</b>'+money(o.total||0)+'</span>'+(o.metadata?.redeem?.code?'<span><b>Redeem</b>'+esc(o.metadata.redeem.code)+' · −'+money(o.metadata.redeem.discount||0)+'</span>':'')+(o.metadata?.remarks?'<span class="order-remarks"><b>Remarks</b>'+esc(o.metadata.remarks)+'</span>':'')+'<span><b>Delivery</b>'+esc(o.delivery||'—')+'</span><span><b>Payment</b>'+esc(o.payment||'—')+'</span><span><b>Address</b>'+esc(o.address||'—')+'</span><div class="order-expected-delivery"><label><b>Expected delivery date</b><input type="date" data-expected-date-input="'+esc(o.id)+'" value="'+esc(o.metadata?.expected_delivery_date||'')+'" disabled></label><button type="button" data-order-delivery-save="'+esc(o.id)+'">Edit</button></div><label><b>Status</b><select data-order-status="'+esc(o.id)+'">'+statuses.map(s=>'<option '+(o.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label></div><div class="order-detail-lines">'+lines.map(l=>'<article class="order-detail-line"><div class="order-detail-line-head">'+(savedOrderItemImage(l)?'<img class="historical-order-line-image" src="'+esc(S.cdnImageUrl(savedOrderItemImage(l)))+'" alt="Ordered item photo" loading="lazy">':'')+'<div><b>'+esc(l.item_name)+'</b><small>'+esc([l.item_code,l.color,l.size,orderLineLabel(l)].filter(Boolean).join(' · '))+'</small></div><span>× '+Number(l.qty||1)+'</span><strong>'+money(l.item_type==='printable_order'?Number(l.design_json?.totalAmount||0):Number(l.unit_price||0)*Number(l.qty||0))+'</strong></div>'+customOrderDesignHtml(l,o)+'</article>').join('')+'</div><details class="order-design-raw"><summary>Full order data</summary><pre>'+esc(JSON.stringify(orderExportObject(o),null,2))+'</pre></details></div></section></div>';
   }
   // A separate admin-only inbox reads confirmed order lines from the database,
   // rather than the recent-order feed or any customer's unsubmitted draft.
@@ -1488,7 +1545,7 @@
         const valid=new Set(orders.map(o=>String(o.id)));
         state.idCardOrders=orders.sort(receivedOrderCompare);
         state.idCardOrderItems=lines.filter(l=>valid.has(String(l.order_id)));
-        state.idCardOrdersLoaded=true;
+        state.idCardOrdersLoaded=true;pruneDeletedOrders();
         if(state.idCardOrderFilter!=='All'&&!idCardOrderGroups().some(g=>g.key===state.idCardOrderFilter))state.idCardOrderFilter='All';
       }catch(err){if(state.profile===owner)state.idCardOrdersError=err.message||String(err);}
       finally{if(state.profile===owner){state.idCardOrdersLoading=false;if(state.view==='idCardOrders'&&(!silent||!state.detailOrderId))render();}}
@@ -1808,6 +1865,7 @@
           // system as customer orders. Build the Enquiry menu from those rows too,
           // so it works even if an older admin-user feed does not return activity.
           state.enquiries=mergeEnquiries(feed?.enquiries||[],directEnquiries,orderBackedCatalogEnquiries(state.orders,state.orderItems));
+          pruneDeletedOrders();
         }
       }
     }catch(e){state.error=e.message||String(e);}finally{state.loading=false;render();}
@@ -2171,6 +2229,7 @@
     root.querySelectorAll('[data-open-order].summary-open').forEach(el=>el.addEventListener('click',ev=>{ev.stopPropagation();state.detailOrderId=el.dataset.openOrder;render();}));
     root.querySelectorAll('[data-close-detail]').forEach(el=>el.addEventListener('click',()=>{state.detailOrderId='';state.detailEnquiryId='';render();}));
     root.querySelectorAll('.portal-detail-sheet').forEach(el=>el.addEventListener('click',ev=>ev.stopPropagation()));
+    root.querySelectorAll('[data-delete-order]').forEach(btn=>btn.addEventListener('click',()=>void deleteOrder(btn.dataset.deleteOrder)));
     root.querySelectorAll('[data-order-pdf]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{await downloadOrderPdf(btn.dataset.orderPdf);notify('Order PDF downloaded.');}catch(err){notify(err.message||'Could not create order PDF');}finally{btn.disabled=false;}}));
     root.querySelectorAll('[data-order-share-pdf]').forEach(btn=>btn.addEventListener('click',async()=>{btn.disabled=true;try{const shared=await shareOrderPdf(btn.dataset.orderSharePdf);notify(shared?'Share sheet opened.':'Sharing is not supported here, so the PDF was downloaded.');}catch(err){if(err?.name!=='AbortError')notify(err.message||'Could not share order PDF');}finally{btn.disabled=false;}}));
     root.querySelectorAll('[data-order-share-quotation]').forEach(btn=>btn.addEventListener('click',async()=>{
