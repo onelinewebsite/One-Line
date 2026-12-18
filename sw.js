@@ -1,5 +1,5 @@
 // One-Line app shell cache. Keep the root scope so already-installed apps update in place.
-const CACHE = 'one-line-catalogue-v253';
+const CACHE = 'one-line-catalogue-v254';
 const PAGES = [
   'index', 'admin', 'staff', 'management', 'b2b', 'print-guide',
   'custom-t-shirts-kerala', 'jersey-customisation-kerala', 'polo-t-shirts-malappuram',
@@ -14,11 +14,11 @@ const CORE = [
   '/one-line-logo.webp', '/share-logo-white.png', '/share-logo-white-v166.png',
   '/favicon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest',
   '/assets/product-placeholder.svg', '/assets/category-placeholder.svg',
-  '/assets/contact-support.webp'
+  '/assets/whatsapp-icon.webp'
 ];
 const VERSIONED = [
-  '/css/admin.css?v=252', '/css/admin.css?v=241', '/css/site.css?v=245', '/js/admin.js?v=253', '/js/admin.js?v=252', '/js/admin.js?v=251', '/js/admin.js?v=249', '/js/admin.js?v=248',
-  '/js/app.js?v=250', '/js/backend.js?v=249', '/js/backend.js?v=250', '/js/bulk-quotation-pdf.js?v=248',
+  '/css/admin.css?v=252', '/css/admin.css?v=241', '/css/site.css?v=254', '/js/admin.js?v=253', '/js/admin.js?v=252', '/js/admin.js?v=251', '/js/admin.js?v=249', '/js/admin.js?v=248',
+  '/js/app.js?v=254', '/js/backend.js?v=249', '/js/backend.js?v=250', '/js/bulk-quotation-pdf.js?v=248',
   '/js/config.js?v=136', '/js/data.js?v=248', '/js/designer.js?v=173',
   '/js/msg91-widget.js?v=136', '/js/order-documents.js?v=248',
   '/js/order-pdf.js?v=214', '/js/pwa.js?v=236'
